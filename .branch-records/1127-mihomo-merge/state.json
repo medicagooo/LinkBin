@@ -1,0 +1,22 @@
+{
+  "purpose": "Verify and repair import compatibility of selected YAML merges for Mihomo",
+  "requirements": [
+    "Verify the current selected merge with the eight downloaded clmi.yaml inputs and an actual Mihomo parser",
+    "If import fails, merge compatible group membership and refuse structural or reference conflicts",
+    "Validate the resulting configuration locally"
+  ],
+  "constraints": [
+    "Preserve generic YAML and legacy merge semantics; keep live data and credentials outside repository writes"
+  ],
+  "acceptance": [
+    "Verify the current selected merge with the eight downloaded clmi.yaml inputs and an actual Mihomo parser",
+    "If import fails, merge compatible group membership and refuse structural or reference conflicts",
+    "Validate the resulting configuration locally"
+  ],
+  "status": "active",
+  "integration": "unmerged",
+  "evidence": [
+    "Mihomo v1.19.34 rejected a baseline cross-kind name collision; targeted eight-source baseline returned three conflicts"
+  ],
+  "next": "Create the declared worktree"
+}

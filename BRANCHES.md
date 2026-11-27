@@ -91,6 +91,15 @@
       "status": "active",
       "integration": "unmerged",
       "branch": "1127-file-maintenance"
+    },
+    {
+      "task": "1127-mihomo-merge",
+      "state": ".branch-records/1127-mihomo-merge/state.json",
+      "events": ".branch-records/1127-mihomo-merge/events.jsonl",
+      "purpose": "Verify and repair import compatibility of selected YAML merges for Mihomo",
+      "status": "active",
+      "integration": "unmerged",
+      "branch": "1127-mihomo-merge"
     }
   ],
   "active": [
@@ -100,7 +109,8 @@
     "1008-ui-layout-repair",
     "1010-file-actions-scripts",
     "1010-webdav-smb",
-    "1127-file-maintenance"
+    "1127-file-maintenance",
+    "1127-mihomo-merge"
   ],
   "pending": [
     "vps-file-hub-e038: push main to origin to deploy the UI authentication fix (predeclared; awaiting execution)",
@@ -112,7 +122,8 @@
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
     "1010-webdav-smb-e008: push main non-force (predeclared)",
-    "1127-file-maintenance-e003"
+    "1127-file-maintenance-e003",
+    "1127-mihomo-merge-e002"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",
