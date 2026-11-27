@@ -32,6 +32,8 @@ export interface BrowseFilter {
 	search?: string;
 	/** Include superseded versions. Deleted files are never included. */
 	includeSuperseded?: boolean;
+	yamlOnly?: boolean;
+	exactPath?: string;
 	sort?: BrowseSort;
 	limit?: number;
 	/** How many matching rows to skip. See `buildObjectQuery` for why this is an offset and not a cursor. */
@@ -147,6 +149,12 @@ function conditions(filter: BrowseFilter): { clauses: string[]; params: unknown[
 	// download that cannot happen would be worse than omitting them.
 	clauses.push('deleted_at IS NULL');
 	if (!filter.includeSuperseded) clauses.push('superseded_by IS NULL');
+	if (filter.yamlOnly) clauses.push("(lower(substr(o.path, -5)) = '.yaml' OR lower(substr(o.path, -4)) = '.yml')");
+
+	if (filter.exactPath) {
+		clauses.push('o.path = ?');
+		params.push(filter.exactPath);
+	}
 
 	if (filter.hostId) {
 		clauses.push('host_id = ?');

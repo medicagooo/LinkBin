@@ -122,7 +122,7 @@ export function renderIndexPage(locale: Locale = 'en'): string {
   <div class="workspace" id="workspace" hidden>
     <nav class="glass workspace-nav" aria-label="LinkBin">
       <button type="button" class="ghost" data-view-button="files" data-i18n="ui.nav.files" aria-controls="files-panel">Files</button>
-      <button type="button" class="ghost" data-view-button="merges" data-i18n="ui.nav.merges" aria-controls="merges-panel">Combined files</button>
+      <button type="button" class="ghost" data-view-button="merges" data-i18n="ui.nav.merges" aria-controls="merges-panel">Merge YAML</button>
       <button type="button" class="ghost" data-view-button="runs" data-i18n="ui.nav.runs" aria-controls="runs-panel">Collection</button>
       <button type="button" class="ghost" data-view-button="hosts" data-i18n="ui.nav.hosts" aria-controls="hosts-panel">Hosts and rules</button>
     </nav>
@@ -201,6 +201,12 @@ export function renderIndexPage(locale: Locale = 'en'): string {
           <div class="actions"><button class="quiet" id="uploadFiles" data-i18n="files.uploadAction" disabled>Upload selected files</button><button class="ghost" id="retryUploads" data-i18n="ui.retryUploads" disabled>Retry failed files</button></div>
           <div id="uploadResult" role="status"></div>
         </div>
+        <div class="file-toolbar">
+          <span class="hint" id="fileSelectedCount" role="status"></span>
+          <a class="ghost small" id="downloadSelected" target="_blank" rel="noopener" aria-disabled="true" data-i18n="files.zip">Download ZIP</a>
+          <button type="button" class="ghost small" id="mergeSelected" disabled data-i18n="yaml.selected">Merge selected YAML</button>
+          <button type="button" class="ghost small" id="clearSelected" disabled data-i18n="files.clearSelection">Clear selection</button>
+        </div>
         <div id="objectlist"></div>
       </section>
       <section class="glass direct" data-panel="links" aria-labelledby="direct-h">
@@ -242,41 +248,27 @@ export function renderIndexPage(locale: Locale = 'en'): string {
       </section>
 
       <section class="glass merges" id="merges-panel" data-panel="merges" aria-labelledby="merges-h">
-        <h2 id="merges-h" data-i18n="merges.title">Combined files</h2>
-        <p class="lede" data-i18n="merges.lede"></p>
+        <h2 id="merges-h" data-i18n="merges.title">Merge YAML</h2>
+        <p class="lede" data-i18n="yaml.lede"></p>
         <div class="fields">
-          <label class="f output-name"><span data-i18n="merges.outputName">Call the result</span><input id="m-name" spellcheck="false" placeholder="merged.yaml"></label>
-          <label class="f combination"><span data-i18n="merges.combination">How to combine</span><select id="m-combination">
-            <option value="yaml-list-union" selected data-i18n="merges.union">Merge their lists into one document</option>
-            <option value="concat" data-i18n="merges.concat">Join them end to end</option>
-            <option value="proxy-profile" data-i18n="files.profile">merged-all.yaml profile (8 providers)</option>
-          </select></label>
-        </div>
-        <div class="fields">
-          <label class="f"><span data-i18n="merges.patterns">Which stored files (one pattern per line)</span><textarea id="m-patterns" rows="3" spellcheck="false" placeholder="/etc/app/*.yaml"></textarea></label>
+          <label class="f"><span data-i18n="browse.search">Search</span><input id="yamlSearch" type="search" autocomplete="off"></label>
+          <label class="f"><span data-i18n="merges.outputName">Output filename</span><input id="m-name" spellcheck="false" maxlength="200" value="merged.yaml"></label>
         </div>
         <div class="actions">
-          <button class="ghost" id="previewMerge" data-i18n="merges.preview">Preview</button>
-          <button class="quiet" id="saveMerge" data-i18n="merges.save">Save rule</button>
-          <button class="quiet" id="buildMerge" data-i18n="merges.build" disabled>Generate file</button>
-          <button class="ghost" id="profilePreset" data-i18n="files.profilePreset">Use merged-all preset</button>
+          <button type="button" class="ghost small" id="yamlTemplate" data-i18n="yaml.template">Use clmi.yaml template</button>
+          <span class="hint" id="yamlSelectedCount" role="status"></span>
         </div>
-        <!-- Preview output sits above the list so the thing just asked for is visible without scrolling. -->
-        <div id="presetStatus" role="status"></div>
-        <p class="hint" data-i18n="ui.previewRequired"></p>
+        <div id="yamlChoices"></div>
+        <div class="actions">
+          <button type="button" class="ghost" id="previewMerge" data-i18n="merges.preview">Preview</button>
+          <button type="button" class="quiet" id="buildMerge" disabled data-i18n="yaml.build">Merge</button>
+        </div>
         <div id="mergePreview" role="status"></div>
-        <div id="mergelist"></div>
       </section>
 
       <section class="glass runs" id="runs-panel" data-panel="runs" aria-labelledby="runs-h">
-        <h2 id="runs-h" data-i18n="runs.title">Collection history</h2>
+        <h2 id="runs-h" data-i18n="runs.title">Latest collection results</h2>
         <p class="lede" data-i18n="runs.lede"></p>
-        <!--
-          Freshness sits above the history because it answers the question the history only implies: is the
-          schedule keeping up? The history says what each run did; this says how far behind the worst machine is,
-          which is the figure an operator acts on.
-        -->
-        <div id="freshness"></div>
         <div id="runlist"></div>
         <!--
           On demand, beside the history it produces: the two are read together, and a control that starts a run
@@ -1017,7 +1009,10 @@ export function renderIndexPage(locale: Locale = 'en'): string {
     }
 
     objects.forEach(function (o) {
-      var li = node('li', 'rule');
+      var li = node('li', 'rule file-row');
+      var available = o.live && o.bytesPresent !== false;
+      if (!available) fileSelection.delete(o.id);
+      li.appendChild(selectionCheckbox(o, fileSelection, !available, updateFileSelection));
 
       var target = node('div', 'share-target file-target');
       target.appendChild(node('code', 'pattern', o.path));
@@ -1039,7 +1034,7 @@ export function renderIndexPage(locale: Locale = 'en'): string {
       // modification time the machine did not report, must say nothing — "1970" and "just now" are both
       // inventions, and the second is the more dangerous because it looks current.
       var stored = agoIso(o.createdAt);
-      if (stored) li.appendChild(chip(t('browse.storedAgo').replace('{v}', stored), 'quiet'));
+      if (stored) li.appendChild(node('span', 'hint file-meta', t('browse.storedAgo', { v: stored })));
       var seen = agoMachineSeconds(o.mtime);
       if (seen) li.appendChild(chip(t('browse.seenAgo').replace('{v}', seen), 'quiet'));
 
@@ -1061,20 +1056,13 @@ export function renderIndexPage(locale: Locale = 'en'): string {
         }
       });
 
-      // The path is long, machine-specific and easy to mistype, which is exactly the kind of value worth a
-      // button. Offered for every row, including one whose bytes are gone: the record of where a file lived
-      // outlives the file.
-      var copyPath = node('button', 'ghost small', t('browse.copyPath'));
-      copyPath.type = 'button';
-      copyPath.addEventListener('click', function () {
-        copyText(o.path, copyPath, t('browse.copyPath'), t('browse.copied'));
-      });
-      tail.appendChild(copyPath);
-
       // Only a live file can be shared: a replaced version may already have had its bytes reclaimed, so
       // offering a link to it would promise a download that cannot happen. And a file whose bytes the server
       // has confirmed are gone is not shareable either, for the same reason.
-      if (o.live && o.bytesPresent !== false) {
+      if (available) {
+        var download = node('a', 'ghost small', t('files.download'));
+        download.href = '/api/files/download?id=' + o.id;
+        tail.appendChild(download);
         var activeDirect = directLinkBySource[o.hostId + '\u0000' + o.path];
         if (activeDirect) {
           var direct = node('button', 'ghost small', t('files.copyDirect'));
@@ -1117,7 +1105,8 @@ export function renderIndexPage(locale: Locale = 'en'): string {
           api('/api/files/delete', { method: 'POST', body: JSON.stringify({ id: o.id }) }).then(function (r) {
             remove.disabled = false;
             if (!r.ok) { alert(r.body.error || t('shares.failed')); return; }
-            loadObjects(); loadUsage(); loadDirectLinks(); loadShares(); loadShareFiles(); loadMerges();
+            fileSelection.delete(o.id); yamlSelection.delete(o.id); updateFileSelection(); resetMergePreview();
+            loadObjects(); loadUsage(); loadDirectLinks(); loadShares(); loadShareFiles();
           });
         });
         tail.appendChild(remove);
@@ -1130,12 +1119,7 @@ export function renderIndexPage(locale: Locale = 'en'): string {
         });
         tail.appendChild(share);
 
-        var imp = node('button', 'ghost small', o.important ? t('browse.unprotect') : t('browse.protect'));
-        imp.type = 'button';
-        imp.addEventListener('click', function () {
-          mutate(imp, '/api/objects/importance', { id: o.id, important: !o.important }, function () { loadObjects(); loadUsage(); }, li);
-        });
-        tail.appendChild(imp);
+
       }
 
       li.appendChild(tail);
@@ -1161,6 +1145,7 @@ export function renderIndexPage(locale: Locale = 'en'): string {
       more.appendChild(moreBtn);
       host.parentNode.insertBefore(more, host.nextSibling);
     }
+    updateFileSelection();
   }
 
   /** Copies text, falling back to a hidden selection where the clipboard API is unavailable. */
@@ -1206,7 +1191,7 @@ export function renderIndexPage(locale: Locale = 'en'): string {
   }
   /** Fills the machine filter from the machines that exist, so it cannot offer one that does not. */
   function fillHostFilter(hosts) {
-    hosts = hosts.concat([{ id: '@uploads', label: t('files.uploaded') }, { id: '@derived', label: t('merges.title') }]);
+    hosts = hosts.concat([{ id: '@uploads', label: t('files.uploaded') }, { id: '@derived', label: t('files.combined') }]);
     var select = $('b-host');
     var current = select.value;
     clear(select);
@@ -1276,6 +1261,12 @@ export function renderIndexPage(locale: Locale = 'en'): string {
   function agoMachineSeconds(seconds) {
     if (seconds === null || seconds === undefined || !isFinite(seconds)) return null;
     return ago(Date.now() / 1000 - seconds);
+  }
+
+  function ago(seconds) {
+    if (seconds < 90) return t('fresh.seconds', { n: Math.round(seconds) });
+    if (seconds < 5400) return t('fresh.minutes', { n: Math.round(seconds / 60) });
+    return t('fresh.hours', { n: (seconds / 3600).toFixed(1) });
   }
 
   /**
@@ -1421,71 +1412,49 @@ export function renderIndexPage(locale: Locale = 'en'): string {
     return chip(t('runs.unfinished'), 'warn');
   }
 
-  /** A duration as something readable, or nothing at all when the run never finished. */
-  function duration(seconds) {
-    if (seconds === null || seconds === undefined) return t('runs.noDuration');
-    if (seconds < 90) return seconds + 's';
-    if (seconds < 5400) return Math.round(seconds / 60) + 'm';
-    return Math.round(seconds / 3600) + 'h';
-  }
-
-  function renderRuns(runs) {
-    var host = $('runlist');
-    clear(host);
-
-    if (!runs.length) {
-      var empty = node('div', 'empty');
-      empty.appendChild(node('p', 'empty-line', t('runs.empty')));
-      empty.appendChild(node('p', 'hint', t('runs.emptyHint')));
-      host.appendChild(empty);
+  function renderRuns(hosts, targetSeconds) {
+    var section = $('runlist');
+    clear(section);
+    if (!hosts.length) {
+      section.appendChild(node('p', 'hint', t('fresh.noMachines')));
       return;
     }
 
     var list = node('ul', 'rules-list');
-    runs.forEach(function (r) {
-      var li = node('li', 'rule');
-
-      var head = node('div', 'share-target');
-      head.appendChild(node('code', 'pattern', r.hostId));
-      head.appendChild(node('span', 'share-size', duration(r.seconds)));
-      li.appendChild(head);
-
-      li.appendChild(outcomeChip(r.outcome));
-
-      // The counts are always shown, including zeros. A run that stored nothing and found nothing is a real
-      // answer, and hiding the zeros would make it indistinguishable from a run with no receipt.
-      var counts = node('span', 'run-counts');
-      counts.textContent = t('runs.counts')
-        .replace('{stored}', r.stored)
-        .replace('{skipped}', r.skipped)
-        .replace('{failed}', r.failed);
-      li.appendChild(counts);
-
-      if (r.issueCount) {
-        var issueChip = chip(t('runs.issues').replace('{n}', r.issueCount), 'warn');
-        li.appendChild(issueChip);
+    hosts.forEach(function (host) {
+      var r = host.run;
+      var li = node('li', 'rule latest-run');
+      li.appendChild(node('span', 'host-label', host.label || host.id));
+      if (!host.enabled) li.appendChild(chip(t('fresh.disabled'), 'quiet'));
+      if (r) {
+        var time = node('time', 'hint', new Date(r.finishedAt || r.startedAt).toLocaleString(locale));
+        time.dateTime = r.finishedAt || r.startedAt;
+        li.appendChild(time);
+        li.appendChild(outcomeChip(r.outcome));
+        li.appendChild(node('span', 'run-counts', t('runs.counts', { stored: r.stored, skipped: r.skipped, failed: r.failed })));
+        if (r.issueCount) {
+          var open = node('button', 'ghost small', t('runs.showIssues'));
+          open.type = 'button';
+          open.addEventListener('click', function () { showRunDetail(r.id); });
+          li.appendChild(open);
+        }
+      } else {
+        li.appendChild(chip(t('runs.noResult'), 'quiet'));
       }
-
-      var tail = node('div', 'rule-tail');
-      // Only offered when there is something to open: a control that reveals an empty panel reads as broken.
-      if (r.issueCount) {
-        var open = node('button', 'ghost small', t('runs.showIssues'));
-        open.type = 'button';
-        open.addEventListener('click', function () { showRunDetail(r.id); });
-        tail.appendChild(open);
+      if (host.attention) {
+        var warning = host.attention === 'never' ? t('fresh.neverOne')
+          : t('fresh.hostLate', { minutes: Math.round(targetSeconds / 60) });
+        li.appendChild(node('span', 'hint error', warning));
       }
-      li.appendChild(tail);
-
       list.appendChild(li);
     });
-    host.appendChild(list);
+    section.appendChild(list);
   }
 
   function showRunDetail(runId) {
     var host = $('runlist');
-    api('/api/runs/detail?id=' + runId).then(function (r) {
-      if (!r.ok) return;
-      var run = r.body.run;
+    return loadSection('runlist', '/api/runs/detail?id=' + runId, function (body) {
+      var run = body.run;
 
       var box = node('div', 'run-detail');
       var title = node('p', 'share-made-title', t('runs.detailTitle').replace('{id}', run.id));
@@ -1526,84 +1495,13 @@ export function renderIndexPage(locale: Locale = 'en'): string {
       back.addEventListener('click', function () { loadRuns(); });
       box.appendChild(back);
 
-      // Shown under the list rather than replacing it, so the run being examined stays in view.
       clear(host);
       host.appendChild(box);
-    });
+    }, function () { showRunDetail(runId); }, true);
   }
 
   function loadRuns() {
-    return loadSection('runlist', '/api/runs', function (body) { renderRuns(body.runs || []); }, loadRuns);
-  }
-  // --- freshness -------------------------------------------------------------------------------
-  /**
-   * How far behind each machine is, and the worst case.
-   *
-   * The WORST figure is what is shown prominently, because it is the one that needs acting on: an average hides
-   * the machine that is never collected, and that machine is the whole reason an operator looks at this.
-   *
-   * A machine that has never been collected successfully says so in words rather than showing a duration. Zero
-   * would read as "just now", which is the opposite of the truth.
-   */
-  function renderFreshness(f) {
-    var host = $('freshness');
-    clear(host);
-    if (!f) return;
-
-    var box = node('div', 'freshness');
-    if (f.neverCount > 0) {
-      box.appendChild(
-        node('p', 'hint error', t('fresh.never').replace('{n}', f.neverCount)),
-      );
-    } else if (f.worstSeconds === null) {
-      box.appendChild(node('p', 'hint', t('fresh.noMachines')));
-    } else {
-      // Compared against the stated target rather than shown alone: "3000 seconds" is fine or alarming
-      // depending on what was intended, and the target is the only thing that says which.
-      var late = f.worstSeconds > f.targetSeconds;
-      box.appendChild(
-        node(
-          'p',
-          late ? 'hint error' : 'hint',
-          t('fresh.worst')
-            .replace('{behind}', ago(f.worstSeconds))
-            .replace('{target}', ago(f.targetSeconds)),
-        ),
-      );
-      if (late) box.appendChild(node('p', 'hint', t('fresh.behind')));
-    }
-
-    if (f.machines.length) {
-      var list = node('ul', 'rules-list');
-      f.machines.forEach(function (m) {
-        var li = node('li', 'rule');
-        li.appendChild(node('code', 'pattern', m.id));
-        if (m.never) {
-          li.appendChild(chip(t('fresh.neverOne'), 'warn'));
-        } else {
-          li.appendChild(chip(ago(m.secondsSinceSuccess), 'quiet'));
-        }
-        if (m.lastOutcome) {
-          li.appendChild(chip(m.lastOutcome.state, m.lastOutcome.state === 'finished' ? 'quiet' : 'warn'));
-        }
-        list.appendChild(li);
-      });
-      box.appendChild(list);
-    }
-
-    host.appendChild(box);
-  }
-
-  /** A duration in seconds, as words rather than a number. Powers of 60, because that is how it is read. */
-  function ago(seconds) {
-    if (seconds === null || seconds === undefined) return t('fresh.neverOne');
-    if (seconds < 90) return t('fresh.seconds').replace('{n}', Math.round(seconds));
-    if (seconds < 5400) return t('fresh.minutes').replace('{n}', Math.round(seconds / 60));
-    return t('fresh.hours').replace('{n}', (seconds / 3600).toFixed(1));
-  }
-
-  function loadFreshness() {
-    return loadSection('freshness', '/api/freshness', function (body) { renderFreshness(body); }, loadFreshness);
+    return loadSection('runlist', '/api/runs?latest=1', function (body) { renderRuns(body.hosts || [], body.targetSeconds); }, loadRuns);
   }
   // --- data ----------------------------------------------------------------------------------
   function loadStatus() {
@@ -1702,171 +1600,6 @@ export function renderIndexPage(locale: Locale = 'en'): string {
    * No backticks anywhere in this file's script body: it is emitted verbatim inside an outer template literal, so
    * one would end that literal early. The guard that catches this has now fired four times in this project.
    */
-  function mergePatterns() {
-    /* \\n, NOT \n. This script body is emitted inside an outer template literal, so the WORKER evaluates the
-       escape before the browser ever sees it: a single backslash-n arrives as a real line break inside a string
-       literal, which is a syntax error — and because the whole client script is one block it stops EVERYTHING:
-       no dialogs, no data, no styling applied by script. That is exactly how this line broke the live page.
-       The guard's quote-tracking check missed it, which is why that check now also PARSES the emitted script. */
-    return $('m-patterns').value.split('\\n').map(function (line) {
-      return line.trim();
-    }).filter(function (line) {
-      return line.length > 0;
-    }).map(function (line) {
-      var colon = line.indexOf(':');
-      // Only a leading "name:" is treated as a machine, and only when the rest still looks like a path: a
-      // Windows-style drive path such as "C:/..." is not a machine selector, and neither is a line with no colon.
-      if (colon > 0 && line.charAt(colon + 1) === '/') {
-        return { hostId: line.slice(0, colon), pattern: line.slice(colon + 1) };
-      }
-      return { pattern: line };
-    });
-  }
-
-  function mergeDefinition() {
-    return {
-      outputName: $('m-name').value.trim(),
-      combination: $('m-combination').value,
-      sources: mergePatterns()
-    };
-  }
-
-  /**
-   * Renders the preview.
-   *
-   * The per-pattern counts are the point of this panel rather than a detail: a structured merge that removed no
-   * duplicates and one that did nothing at all produce the same file, and the pattern that matched zero stored
-   * objects is the usual reason. Saying so here is what turns "it did nothing" into "this line is wrong".
-   */
-  function renderMergePreview(p) {
-    var host = $('mergePreview');
-    clear(host);
-    if (!p) return;
-
-    var box = node('div', p.ok ? 'merge-preview' : 'merge-preview bad');
-    if (!p.ok) {
-      box.appendChild(node('p', 'feedback bad', p.problem || t('merges.failed')));
-    } else {
-      var line = t('merges.willCombine')
-        .replace('{n}', p.sourceCount)
-        .replace('{bytes}', bytes(p.sourceBytes))
-        .replace('{out}', p.bytes === undefined ? '?' : bytes(p.bytes));
-      box.appendChild(node('p', 'hint', line));
-    }
-
-    (p.perPattern || []).forEach(function (entry) {
-      var row = node('div', 'merge-pattern');
-      row.appendChild(node('code', 'pattern', (entry.hostId ? entry.hostId + ':' : '') + entry.pattern));
-      // A pattern matching nothing is called out rather than shown as a zero among counts, because it is the one
-      // that explains a result the operator did not expect.
-      row.appendChild(chip(entry.matched === 0 ? t('merges.matchedNothing') : t('merges.matched').replace('{n}', entry.matched), entry.matched === 0 ? 'warn' : 'quiet'));
-      box.appendChild(row);
-    });
-
-    if (p.sources && p.sources.length) {
-      var sources = node('ul', 'source-check');
-      p.sources.forEach(function (source) { sources.appendChild(node('li', 'pattern', source)); });
-      box.appendChild(sources);
-    }
-    if (p.notes && p.notes.length) {
-      p.notes.forEach(function (note) { box.appendChild(node('p', 'hint', note)); });
-    }
-
-    host.appendChild(box);
-  }
-
-  function renderMerges(rules) {
-    var host = $('mergelist');
-    clear(host);
-    if (!rules.length) {
-      var empty = node('div', 'empty');
-      empty.appendChild(node('p', 'empty-line', t('merges.empty')));
-      empty.appendChild(node('p', 'hint', t('merges.emptyHint')));
-      host.appendChild(empty);
-      return;
-    }
-
-    var list = node('ul', 'rules-list');
-    rules.forEach(function (m) {
-      var li = node('li', 'rule');
-
-      var head = node('div', 'merge-head file-target');
-      head.appendChild(node('code', 'pattern', m.outputName));
-      head.setAttribute('role', 'button');
-      head.tabIndex = 0;
-      head.setAttribute('aria-expanded', 'false');
-      head.setAttribute('aria-label', t('browse.showActions'));
-      li.appendChild(head);
-
-      // Three states, and the distinction is the useful part: never built and stale both need an explicit build,
-      // while current means the stored result already matches its rule.
-      if (m.current === null) {
-        li.appendChild(chip(t('merges.notBuilt'), 'quiet'));
-      } else if (m.current === true) {
-        li.appendChild(chip(t('merges.current'), 'ok'));
-      } else {
-        li.appendChild(chip(t('merges.stale'), 'warn'));
-      }
-
-      if (m.builtAt) li.appendChild(chip(until(m.builtAt), 'quiet'));
-      if (m.sourceCount !== undefined) li.appendChild(chip(t('merges.sources').replace('{n}', m.sourceCount), 'quiet'));
-      if (m.sizeBytes) li.appendChild(chip(bytes(m.sizeBytes), 'quiet'));
-
-      var tail = node('div', 'rule-tail');
-      tail.hidden = true;
-      function toggleMergeActions() {
-        tail.hidden = !tail.hidden;
-        head.setAttribute('aria-expanded', String(!tail.hidden));
-      }
-      head.addEventListener('click', toggleMergeActions);
-      head.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          toggleMergeActions();
-        }
-      });
-      var edit = node('button', 'ghost small', t('merges.edit'));
-      edit.type = 'button';
-      edit.addEventListener('click', function () {
-        edit.disabled = true;
-        api('/api/derived').then(function (r) {
-          edit.disabled = false;
-          if (!r.ok) { feedback('mergePreview', r.body.error || t('merges.failed'), true); return; }
-          var rule = (r.body.rules || []).find(function (candidate) { return String(candidate.id) === String(m.ruleId); });
-          if (!rule || !rule.stored) { feedback('mergePreview', t('merges.failed'), true); return; }
-          $('m-name').value = rule.outputName || '';
-          $('m-combination').value = rule.combination || 'yaml-list-union';
-          $('m-patterns').value = (rule.sources || []).map(function (source) {
-            return (source.hostId ? source.hostId + ':' : '') + source.pattern;
-          }).join('\\n');
-          mergeEdited();
-          selectView('merges');
-          $('m-name').focus();
-        });
-      });
-      tail.appendChild(edit);
-      if (m.objectId) {
-        var download = node('a', 'ghost small', t('files.download'));
-        download.href = '/api/files/download?id=' + m.objectId;
-        tail.appendChild(download);
-      }
-
-      var del = node('button', 'ghost small', t('merges.forget'));
-      del.type = 'button';
-      del.addEventListener('click', function () {
-        mutate(del, '/api/derived/delete', { id: m.ruleId }, loadMerges, li);
-      });
-      tail.appendChild(del);
-
-      li.appendChild(tail);
-      list.appendChild(li);
-    });
-    host.appendChild(list);
-  }
-
-  function loadMerges() {
-    return loadSection('mergelist', '/api/derived/status', function (body) { renderMerges(body.rules || []); }, loadMerges);
-  }
   function refreshAll() {
     applyStaticText();
     renderLangSwitch();
@@ -1880,8 +1613,6 @@ export function renderIndexPage(locale: Locale = 'en'): string {
     loadDirectLinks();
     loadObjects();
     loadRuns();
-    loadFreshness();
-    loadMerges();
     loadShareFiles();
     renderUploadQueue();
     selectView(currentView);
@@ -1972,93 +1703,6 @@ export function renderIndexPage(locale: Locale = 'en'): string {
   });
 
   $('uploadFiles').addEventListener('click', function () { uploadSelected(false); });
-  $('profilePreset').addEventListener('click', function () {
-    $('m-name').value = 'merged-all.yaml';
-    $('m-combination').value = 'proxy-profile';
-    $('m-patterns').value = ['bytevirt.yaml', 'dartnode.yaml', 'rabisu.yaml', '56idc.yaml', 'yinyun.yaml',
-      'racknerd.23.254.219.147.yaml', 'racknerd.192.119.78.227.yaml', 'racknerd.107.172.99.23.yaml'].map(function (name) { return '/' + name; }).join('\\n');
-    mergeEdited(); checkPresetSources(); $('m-patterns').focus();
-  });
-
-  $('previewMerge').addEventListener('click', function () {
-    var button = $('previewMerge');
-    var definition = mergeDefinition();
-
-    // Checked here rather than only at the server so the common mistake — pressing Preview with nothing filled in
-    // — is answered next to the button instead of after a round trip.
-    if (!definition.sources.length) {
-      clear($('mergePreview'));
-      $('mergePreview').appendChild(node('p', 'hint error', t('merges.needPattern')));
-      return;
-    }
-
-    if ($('mergePreview').getAttribute('aria-busy') === 'true') return;
-    var snapshot = JSON.stringify(definition);
-    $('mergePreview').setAttribute('aria-busy', 'true'); updateActions();
-    // The UNSAVED definition is previewed, which is what makes this useful before committing to a rule.
-    api('/api/derived/preview', { method: 'POST', body: JSON.stringify(definition) }).then(function (r) {
-      $('mergePreview').setAttribute('aria-busy', 'false');
-      if (snapshot !== JSON.stringify(mergeDefinition())) { updateActions(); return; }
-      verifiedMerge = r.ok && r.body.preview && r.body.preview.ok ? snapshot : null;
-      updateActions();
-      if (!r.ok) {
-        clear($('mergePreview'));
-        $('mergePreview').appendChild(node('p', 'hint error', r.body.error || t('merges.failed')));
-        return;
-      }
-      renderMergePreview(r.body.preview);
-    });
-  });
-
-  $('saveMerge').addEventListener('click', function () {
-    var button = $('saveMerge');
-    var definition = mergeDefinition();
-    if (verifiedMerge !== JSON.stringify(definition) || button.getAttribute('aria-busy') === 'true') return;
-
-    if (!definition.outputName) {
-      clear($('mergePreview'));
-      $('mergePreview').appendChild(node('p', 'hint error', t('merges.needName')));
-      return;
-    }
-    if (!definition.sources.length) {
-      clear($('mergePreview'));
-      $('mergePreview').appendChild(node('p', 'hint error', t('merges.needPattern')));
-      return;
-    }
-
-    button.setAttribute('aria-busy', 'true'); updateActions();
-    api('/api/derived', { method: 'POST', body: JSON.stringify(definition) }).then(function (r) {
-      button.setAttribute('aria-busy', 'false'); updateActions();
-      if (!r.ok) {
-        clear($('mergePreview'));
-        // A refused rule says why, and the cycle refusal is the one worth reading closely: it names the rules
-        // involved, which is more useful than "invalid".
-        $('mergePreview').appendChild(node('p', 'hint error', r.body.error || t('merges.failed')));
-        return;
-      }
-      savedMergeId = r.body.id || null;
-      updateActions();
-      feedback('mergePreview', t('ui.mergeSaved'), false);
-      loadMerges();
-    });
-  });
-
-  $('buildMerge').addEventListener('click', function () {
-    var button = $('buildMerge');
-    var definition = mergeDefinition();
-    if (!savedMergeId || verifiedMerge !== JSON.stringify(definition) || button.getAttribute('aria-busy') === 'true') return;
-    button.setAttribute('aria-busy', 'true'); updateActions();
-    api('/api/derived/run', { method: 'POST', body: JSON.stringify({ id: savedMergeId }) }).then(function (r) {
-      button.setAttribute('aria-busy', 'false'); updateActions();
-      if (!r.ok || !r.body.ok) {
-        feedback('mergePreview', r.body.error || t('merges.failed'), true);
-        return;
-      }
-      feedback('mergePreview', t('merges.built').replace('{bytes}', bytes(r.body.bytes)), false);
-      loadMerges(); loadObjects(); loadUsage(); loadShareFiles(); loadDirectLinks();
-    });
-  });
-
   $('addToggle').addEventListener('click', function () {
     var form = $('hostform');
     hostFormOpen = !hostFormOpen; selectView('hosts');
@@ -2330,8 +1974,8 @@ function translationsLiteral(): string {
 			'runs.outOfTime': 'There is not enough time left in this run to collect anything.',
 			'runs.planOnly': 'Next machine: {host}. Collection itself is not built yet, so nothing has been collected.',
 			'runs.resumeFrom': 'It would resume from: {from}',
-			'runs.title': 'Collection history',
-			'runs.lede': 'What each run did, and anything it could not handle.',
+			'runs.title': "Latest collection results",
+			'runs.lede': "See the latest result for each host.",
 			'runs.ok': 'ok',
 			'runs.problems': 'had problems',
 			'runs.unfinished': 'stopped early',
@@ -2393,7 +2037,7 @@ function translationsLiteral(): string {
 			'fresh.worst': 'The machine collected longest ago was {behind} ago, against a target of {target}.',
 			'fresh.behind': 'That is behind the target. A machine is either unreachable or slow enough to be crowding out the others; the history below says which.',
 			'fresh.never': '{n} machine(s) have never been collected successfully. Nothing is being kept up to date for them.',
-			'fresh.neverOne': 'never collected',
+			'fresh.neverOne': "No successful collection yet",
 			'fresh.noMachines': 'No machines yet, so there is nothing to keep fresh.',
 			'fresh.seconds': '{n}s ago',
 			'fresh.minutes': '{n}m ago',
@@ -2432,7 +2076,7 @@ function translationsLiteral(): string {
 			'shares.downloads': '{n} download(s)',
 			'shares.in': 'in {v}',
 			'shares.ago': '{v} ago',
-			'merges.title': 'Combined files',
+			'merges.title': "Merge YAML",
 			'merges.lede': 'Build one file from several stored ones. A merge is a rule, not a one-off: the result is recorded with what it came from, so you can tell whether it is still current.',
 			'merges.outputName': 'Call the result',
 			'merges.combination': 'How to combine',
@@ -2573,8 +2217,8 @@ function translationsLiteral(): string {
 			'runs.outOfTime': '本次运行剩余时间不足以采集任何内容。',
 			'runs.planOnly': '下一台主机：{host}。采集本身尚未实现，因此没有采集任何内容。',
 			'runs.resumeFrom': '将从这里续跑：{from}',
-			'runs.title': '采集历史',
-			'runs.lede': '每一次采集做了什么，以及有哪些没能处理。',
+			'runs.title': "最新采集结果",
+			'runs.lede': "查看每台主机的最新采集结果。",
 			'runs.ok': '正常',
 			'runs.problems': '有问题',
 			'runs.unfinished': '提前停止',
@@ -2636,7 +2280,7 @@ function translationsLiteral(): string {
 			'fresh.worst': '最久未采集的机器是 {behind} 前，目标是 {target} 以内。',
 			'fresh.behind': '已经落后于目标。要么某台机器连不上，要么它慢到挤占了其它机器；下面的历史记录会说明是哪一种。',
 			'fresh.never': '有 {n} 台机器从未成功采集过。它们的文件都没有在更新。',
-			'fresh.neverOne': '从未采集',
+			'fresh.neverOne': "尚无成功采集",
 			'fresh.noMachines': '还没有机器，因此没有需要保持新鲜度的对象。',
 			'fresh.seconds': '{n} 秒前',
 			'fresh.minutes': '{n} 分钟前',
@@ -2671,7 +2315,7 @@ function translationsLiteral(): string {
 			'shares.in': '{v}后',
 			'shares.ago': '{v}前',
 			'shares.passwordOnce': '密码：{v} —— 只在此刻显示。服务器无法读回它，请连同链接一起交给接收方。',
-			'merges.title': '合并文件',
+			'merges.title': "合并 YAML",
 			'merges.lede': '把多个已存文件合成一个。合并是一条规则而非一次性操作：结果会连同它的来源一起记录下来，因此可以判断它是否仍然是最新的。',
 			'merges.outputName': '结果叫什么',
 			'merges.combination': '如何合并',
@@ -2715,7 +2359,7 @@ function translationsLiteral(): string {
 			'files.needPassword': '請輸入 8–1024 位的分享密碼。',
 			'files.profile': 'merged-all.yaml 設定（8 個來源）',
 			'files.profilePreset': '使用 merged-all 預設',
-			'merges.title': '合併檔案',
+			'merges.title': "合併 YAML",
 			'merges.lede': '把多個已存檔案合成一個。合併是一條規則而非一次性操作：結果會連同它的來源一起記錄下來，因此可以判斷它是否仍然是最新的。',
 			'merges.outputName': '結果叫什麼',
 			'merges.combination': '如何合併',
@@ -2761,7 +2405,7 @@ function translationsLiteral(): string {
 			'fresh.worst': '最久未採集的機器是 {behind} 前，目標是 {target} 以內。',
 			'fresh.behind': '已經落後於目標。要麼某台機器連不上，要麼它慢到擠佔了其它機器；下面的歷史記錄會說明是哪一種。',
 			'fresh.never': '有 {n} 台機器從未成功採集過。它們的檔案都沒有在更新。',
-			'fresh.neverOne': '從未採集',
+			'fresh.neverOne': "尚無成功採集",
 			'fresh.noMachines': '還沒有機器，因此沒有需要保持新鮮度的對象。',
 			'fresh.seconds': '{n} 秒前',
 			'fresh.minutes': '{n} 分鐘前',
@@ -2865,8 +2509,8 @@ function translationsLiteral(): string {
 			'runs.outOfTime': '本次執行剩餘時間不足以採集任何內容。',
 			'runs.planOnly': '下一台主機：{host}。採集本身尚未實作，因此沒有採集任何內容。',
 			'runs.resumeFrom': '將從這裡續跑：{from}',
-			'runs.title': '採集歷史',
-			'runs.lede': '每一次採集做了什麼，以及有哪些沒能處理。',
+			'runs.title': "最新採集結果",
+			'runs.lede': "查看每台主機的最新採集結果。",
 			'runs.ok': '正常',
 			'runs.problems': '有問題',
 			'runs.unfinished': '提前停止',
@@ -3050,8 +2694,8 @@ function translationsLiteral(): string {
 			'runs.outOfTime': 'この実行に残された時間では何も収集できません。',
 			'runs.planOnly': '次のマシン：{host}。収集自体はまだ実装されていないため、何も収集していません。',
 			'runs.resumeFrom': '再開位置：{from}',
-			'runs.title': '収集履歴',
-			'runs.lede': '各回の収集が何をしたか、そして扱えなかったもの。',
+			'runs.title': "最新の収集結果",
+			'runs.lede': "ホストごとの最新結果を確認できます。",
 			'runs.ok': '正常',
 			'runs.problems': '問題あり',
 			'runs.unfinished': '途中で停止',
@@ -3113,7 +2757,7 @@ function translationsLiteral(): string {
 			'fresh.worst': '最も長く収集されていないマシンは {behind} 前です。目標は {target} 以内。',
 			'fresh.behind': '目標より遅れています。マシンに到達できないか、遅すぎて他を圧迫しているかのどちらかです。どちらなのかは下の履歴が示します。',
 			'fresh.never': '{n} 台のマシンが一度も正常に収集されていません。それらのファイルは更新されていません。',
-			'fresh.neverOne': '未収集',
+			'fresh.neverOne': "収集の成功履歴なし",
 			'fresh.noMachines': 'マシンがまだないため、鮮度を保つ対象がありません。',
 			'fresh.seconds': '{n} 秒前',
 			'fresh.minutes': '{n} 分前',
@@ -3148,7 +2792,7 @@ function translationsLiteral(): string {
 			'shares.in': '{v}後',
 			'shares.ago': '{v}前',
 			'shares.passwordOnce': 'パスワード：{v} —— 表示は今回だけです。サーバーから読み戻すことはできないため、リンクと一緒に相手へ渡してください。',
-			'merges.title': '結合ファイル',
+			'merges.title': "YAML を結合",
 			'merges.lede': '複数の保存済みファイルから 1 つを作ります。結合はルールであり一度きりの操作ではありません。結果は由来とともに記録されるため、最新かどうかを判断できます。',
 			'merges.outputName': '結果の名前',
 			'merges.combination': '結合のしかた',
@@ -3458,14 +3102,32 @@ h4.sub { font-size: 12.5px; font-weight: 620; color: var(--muted); margin: 22px 
 .keyout { margin-top: 12px; }
 
 /* ---------- layout ---------- */
-.grid { display: grid; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
-@media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
 .stack { display: grid; gap: 20px; min-width: 0; }
 
 .rail, .form, .rules, .panel { padding: 20px 22px; }
 
 /* ---------- hosts ---------- */
-#hostlist { display: grid; gap: 10px; margin: 4px 0 14px; }
+#hostlist { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 14px; }
+#hostlist > :not(.host) { grid-column: 1 / -1; }
+.host-label { overflow-wrap: anywhere; }
+.host-actions { flex-wrap: wrap; }
+@media (max-width: 1040px) { #hostlist { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { #hostlist { grid-template-columns: minmax(0, 1fr); } }
+.file-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.file-toolbar [aria-disabled="true"] { opacity: .5; cursor: default; }
+.rule.file-row { display: grid; grid-template-columns: auto minmax(0, 2fr) minmax(0, 1fr) repeat(2, auto); gap: 8px 12px; }
+.file-row .rule-tail { grid-column: 2 / -1; }
+.file-row .file-target { min-width: 0; }
+.file-row .pattern { overflow-wrap: anywhere; }
+.file-check { width: 1rem; height: 1rem; accent-color: var(--blue); }
+.yaml-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; cursor: pointer; }
+.yaml-choice .pattern, .latest-run .host-label { overflow-wrap: anywhere; }
+.merge-preview li { overflow-wrap: anywhere; }
+@media (max-width: 750px) {
+  .rule.file-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .file-row .file-meta { grid-column: 2 / -1; justify-self: start; }
+}
 .host {
   padding: 13px 14px; border-radius: var(--r-lg);
   background: var(--glass-strong); border: 1px solid var(--glass-line);

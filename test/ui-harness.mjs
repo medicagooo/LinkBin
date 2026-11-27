@@ -28,6 +28,7 @@ class Element {
   removeChild(child) { this.children.splice(this.children.indexOf(child), 1); child.parentNode = null; return child; }
   remove() { this.parentNode?.removeChild(this); }
   setAttribute(name, value) { this.attrs[name] = String(value); if (name === 'class') this.className = String(value); }
+  removeAttribute(name) { delete this.attrs[name]; }
   getAttribute(name) { return this.attrs[name] ?? null; }
   addEventListener(name, listener) { (this.listeners[name] ||= []).push(listener); }
   async dispatch(name, extra = {}) { for (const listener of this.listeners[name] || []) await listener({ target: this, preventDefault() {}, ...extra }); }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
 import { TEST_BASE_URL, TEST_MASTER_KEY } from './fixtures';
 import { PROFILE_SOURCES } from '../src/proxy-profile';
-import { stringify } from 'yaml';
+import { parse, stringify } from 'yaml';
 
 let cookie = '';
 const call = (path: string, init: RequestInit = {}) => worker.fetch(new Request(TEST_BASE_URL + path, init),
@@ -193,5 +193,75 @@ describe('password-confirmed recipient downloads', () => {
       body: new URLSearchParams({ password }).toString() });
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('file contents');
+  });
+});
+
+describe('selected file downloads and YAML', () => {
+  it('returns a streamed ZIP with same-name files in different host directories', async () => {
+    const first = await uploaded('clmi.yaml', 'first');
+    const second = await uploaded('other.yaml', 'second');
+    await env.DB.prepare("UPDATE objects SET host_id = '@derived', path = '/clmi.yaml' WHERE id = ?").bind(second).run();
+    const url = '/api/files/download-zip?ids=' + first + ',' + second;
+    expect((await call(url)).status).toBe(401);
+    const response = await call(url, { headers: { cookie } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/zip');
+    const zip = await response.arrayBuffer();
+    const view = new DataView(zip);
+    const decoder = new TextDecoder();
+    const end = zip.byteLength - 22;
+    expect(view.getUint32(end, true)).toBe(0x06054b50);
+    expect(view.getUint16(end + 10, true)).toBe(2);
+    let position = view.getUint32(end + 16, true);
+    const contents: Record<string, string> = {};
+    for (let entry = 0; entry < 2; entry++) {
+      expect(view.getUint32(position, true)).toBe(0x02014b50);
+      const nameLength = view.getUint16(position + 28, true);
+      const local = view.getUint32(position + 42, true);
+      const start = local + 30 + view.getUint16(local + 26, true);
+      const size = view.getUint32(position + 24, true);
+      contents[decoder.decode(zip.slice(position + 46, position + 46 + nameLength))] = decoder.decode(zip.slice(start, start + size));
+      position += 46 + nameLength;
+    }
+    expect(contents).toEqual({ '@uploads/clmi.yaml': 'first', '@derived/clmi.yaml': 'second' });
+    expect((await call(url + ',999999', { headers: { cookie } })).status).toBe(409);
+  });
+
+  it('previews and publishes an exact YAML selection with provenance and no saved rule', async () => {
+    const first = await uploaded('a.yaml', 'dns: {enable: true, filter: [local]}\nproxies: [{name: a, type: vless}]\nrules: [same]\n');
+    const second = await uploaded('b.YML', 'dns: {enable: true, filter: [local, another]}\nproxies: [{name: b, type: vless}]\nrules: [same]\n');
+    await uploaded('unused.txt');
+    const listed = await (await call('/api/objects?yaml=1', { headers: { cookie } })).json() as any;
+    expect(listed.total).toBe(2);
+    const payload = { ids: [second, first], outputName: 'joined.yaml' };
+    expect((await post('/api/derived/yaml', { ...payload, preview: true }, false)).status).toBe(401);
+    const preview = await post('/api/derived/yaml', { ...payload, preview: true });
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    expect((await preview.json() as any).sources).toEqual(['@uploads:/a.yaml', '@uploads:/b.YML']);
+    expect(await env.DB.prepare("SELECT id FROM objects WHERE path = '/joined.yaml'").first()).toBeNull();
+    const merged = await post('/api/derived/yaml', { ...payload, preview: false });
+    expect(merged.status, await merged.clone().text()).toBe(200);
+    const { objectId } = await merged.json() as any;
+    const download = await call('/api/files/download?id=' + objectId, { headers: { cookie } });
+    expect(parse(new TextDecoder().decode(await download.arrayBuffer()))).toEqual({
+      dns: { enable: true, filter: ['local', 'another'] }, proxies: [{ name: 'a', type: 'vless' }, { name: 'b', type: 'vless' }], rules: ['same'],
+    });
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM object_sources WHERE object_id = ?').bind(objectId).first('n')).toBe(2);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM derived_rules').first('n')).toBe(0);
+  });
+
+  it('reports named and nested field conflicts before writing anything', async () => {
+    const first = await uploaded('one.yaml', 'dns: {enable: true}\nproxy-groups: [{name: shared, proxies: [a]}]\n');
+    const second = await uploaded('two.yaml', 'dns: {enable: false}\nproxy-groups: [{name: shared, proxies: [b]}]\n');
+    const payload = { ids: [first, second], outputName: 'conflict.yaml' };
+    for (const preview of [true, false]) {
+      const response = await post('/api/derived/yaml', { ...payload, preview });
+      expect(response.status).toBe(409);
+      const body = await response.json() as any;
+      expect(body.conflicts.map((conflict: any) => conflict.field)).toEqual(['["dns"]["enable"]', '["proxy-groups"][name="shared"]']);
+      expect(body.conflicts[1].sources).toEqual(['@uploads:/one.yaml', '@uploads:/two.yaml']);
+    }
+    expect(await env.DB.prepare("SELECT id FROM objects WHERE path = '/conflict.yaml'").first()).toBeNull();
+    expect((await env.BUCKET.list({ prefix: 'derived/' })).objects).toHaveLength(0);
   });
 });

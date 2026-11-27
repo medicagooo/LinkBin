@@ -82,6 +82,24 @@ async function addIssue(runId: number, over: Record<string, unknown> = {}): Prom
 describe('listing runs', () => {
 	beforeEach(bootstrap);
 
+
+	it('shows the latest run per host and clears only the recovered host warning', async () => {
+		const now = Date.now();
+		const iso = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+		await addRun({ started_at: iso(30), finished_at: iso(29) });
+		const failed = await addRun({ started_at: iso(2), finished_at: iso(1), failed_count: 1 });
+		await addIssue(failed, { kind: 'unreachable' });
+		await addRun({ host_id: 'h2', started_at: iso(32), finished_at: iso(30) });
+		const latest = async () => await (await asOperator('/api/runs?latest=1')).json() as any;
+		const before = await latest();
+		expect(before.hosts).toHaveLength(2);
+		expect(before.hosts[0]).toMatchObject({ id: 'h1', attention: 'late', run: { id: failed, failed: 1, issueCount: 1 } });
+		const recovered = await addRun({ started_at: iso(2), finished_at: iso(0), stored_count: 0 });
+		const after = await latest();
+		expect(after.hosts[0]).toMatchObject({ id: 'h1', attention: null, run: { id: recovered, outcome: 'success', failed: 0 } });
+		expect(after.hosts[1]).toMatchObject({ id: 'h2', attention: 'late' });
+	});
+
 	it('reports a run with its counts, newest first', async () => {
 		await addRun({ started_at: '2026-01-01T10:00:00.000Z' });
 		const newer = await addRun({ started_at: '2026-01-03T10:00:00.000Z', stored_count: 7 });

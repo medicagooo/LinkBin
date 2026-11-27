@@ -39,7 +39,8 @@ import { closeRun, collectionPorts, cursorFor, openRun } from './collect-store';
 import { abandonStaleSessions } from './multipart';
 import { buildObjectQuery, type BrowseFilter, type BrowseSort, type ObjectRow } from './browse';
 import { issuesForHost, runDetail, summarizeRuns, toIssueDetail, type IssueRow, type RunRow } from './receipts';
-import { downloadFile, FileProblem, manageFiles, serveDirectLink } from './files';
+import { downloadFile, FileProblem, manageFiles, selectedLiveFiles, selectionIds, serveDirectLink } from './files';
+import { mergeSelectedYaml } from './selected-yaml';
 import { readSharePassword, sharePasswordPage } from './share-page';
 import { parseCursor, planRun, freshness } from './schedule';
 import {
@@ -1705,7 +1706,22 @@ if (path === '/api/status' && method === 'GET') {
 				// Bounded on purpose. A run list is read to answer "what happened lately", so it is the recent
 				// ones; an unbounded read would grow until it stopped fitting in a response.
 				const hostFilter = new URL(request.url).searchParams.get('host');
-				const runs = await env.DB.prepare(
+				const latestOnly = new URL(request.url).searchParams.get('latest') === '1';
+				const hosts = latestOnly ? await env.DB.prepare(
+					`SELECT h.id AS host_id, h.label, h.enabled,
+					        (SELECT MAX(s.finished_at) FROM collection_runs s
+					          WHERE s.host_id = h.id AND s.state = 'finished' AND s.failed_count = 0) AS last_success,
+					        (SELECT r.id FROM collection_runs r WHERE r.host_id = h.id
+					          ORDER BY r.started_at DESC, r.id DESC LIMIT 1) AS run_id
+					 FROM hosts h
+					 WHERE h.id NOT IN ('@uploads', '@derived') AND (? IS NULL OR h.id = ?)
+					 ORDER BY h.label COLLATE NOCASE, h.id`,
+				).bind(hostFilter, hostFilter).all<{ host_id: string; label: string; enabled: number; last_success: string | null; run_id: number | null }>() : null;
+				const latestIds = (hosts?.results ?? []).flatMap(row => row.run_id === null ? [] : [row.run_id]);
+				const runs = hosts
+					? latestIds.length ? await env.DB.prepare('SELECT * FROM collection_runs WHERE id IN (' + latestIds.map(() => '?').join(',') + ')')
+						.bind(...latestIds).all<RunRow>() : { results: [] as RunRow[] }
+					: await env.DB.prepare(
 					`SELECT * FROM collection_runs ${hostFilter ? 'WHERE host_id = ?' : ''} ORDER BY started_at DESC LIMIT 50`,
 				)
 					.bind(...(hostFilter ? [hostFilter] : []))
@@ -1724,7 +1740,21 @@ if (path === '/api/status' && method === 'GET') {
 					issues = rows.results ?? [];
 				}
 
-				return json({ ok: true, runs: summarizeRuns(runs.results ?? [], issues) });
+				const summaries = summarizeRuns(runs.results ?? [], issues);
+				if (hosts) {
+					const byId = new Map(summaries.map(run => [run.id, run]));
+					const now = Date.now();
+					return json({ ok: true, hosts: hosts.results.map(host => {
+						const enabled = host.enabled === 1;
+						const lastSuccess = host.last_success ? Date.parse(host.last_success) : NaN;
+						return {
+							id: host.host_id, label: host.label, enabled, lastSuccessAt: host.last_success,
+							attention: !enabled ? null : !Number.isFinite(lastSuccess) ? 'never' : now - lastSuccess > FRESHNESS_TARGET_MS ? 'late' : null,
+							run: host.run_id === null ? null : byId.get(host.run_id) ?? null,
+						};
+					}), targetSeconds: FRESHNESS_TARGET_MS / 1000 });
+				}
+				return json({ ok: true, runs: summaries });
 			}
 
 			if (path === '/api/runs/detail' && method === 'GET') {
@@ -1773,6 +1803,8 @@ if (path === '/api/status' && method === 'GET') {
 					pattern: params.get('pattern') ?? undefined,
 					search: params.get('q') ?? undefined,
 					includeSuperseded: params.get('history') === '1',
+					yamlOnly: params.get('yaml') === '1',
+					exactPath: params.get('path') ?? undefined,
 					sort: (params.get('sort') as BrowseSort) ?? undefined,
 					limit: params.get('limit') ? Number(params.get('limit')) : undefined,
 					offset: params.get('offset') ? Number(params.get('offset')) : undefined,
@@ -2124,6 +2156,51 @@ if (path === '/api/status' && method === 'GET') {
 				return json({ ok: true, deleted: body.id });
 			}
 
+			if (path === '/api/derived/yaml' && method === 'POST') {
+				const body: unknown = await request.json();
+				if (!body || typeof body !== 'object' || !('ids' in body) || !('outputName' in body) ||
+					!('preview' in body) || typeof body.preview !== 'boolean') {
+					throw new HttpError(400, 'Select YAML files and specify the output filename and action');
+				}
+				const ids = selectionIds(body.ids, 2);
+				const outputName = typeof body.outputName === 'string' ? body.outputName.trim() : '';
+				if (outputName.length > 200 || !/^[^\\/\u0000-\u001f\u007f]+\.ya?ml$/i.test(outputName)) {
+					throw new HttpError(400, 'Enter a filename ending in .yaml or .yml');
+				}
+				const preview = body.preview;
+				const execute = async () => {
+					const files = await selectedLiveFiles(env.DB, ids);
+					const objects: StoredObject[] = files.map(row => ({
+						id: row.id, hostId: row.host_id, path: row.path, objectKey: row.object_key,
+						sizeBytes: row.size_bytes, contentHash: row.content_hash,
+					}));
+					if (objects.some(object => !/\.ya?ml$/i.test(object.path))) {
+						throw new HttpError(400, 'Select only .yaml or .yml files');
+					}
+					if (objects.some(object => object.hostId === derivedHostId() && object.path === '/' + outputName)) {
+						throw new HttpError(409, 'Use a different output name from the selected combined file');
+					}
+					const rule = await env.DB.prepare('SELECT id FROM derived_rules WHERE output_name = ?').bind(outputName).first();
+					if (rule) throw new HttpError(409, 'This name belongs to an existing merge rule. Choose another filename.');
+					const read = await readMergeContents(env, objects);
+					if (read.problem) throw new HttpError(409, read.problem);
+					const sources = objects.map(object => object.hostId + ':' + object.path);
+					const merged = mergeSelectedYaml(objects.map((object, index) => ({
+						source: sources[index], content: read.contents.get(object.id)!,
+					})));
+					if (merged.content === undefined) {
+						return json({ ok: false, error: 'Resolve the YAML conflicts before merging', conflicts: merged.conflicts }, 409);
+					}
+					if (preview) return json({ ok: true, sources, bytes: new TextEncoder().encode(merged.content).byteLength });
+					const signature = await sha256Hex(new TextEncoder().encode(JSON.stringify(['selected-yaml-v1', outputName,
+						objects.map(source => [source.hostId, source.path, source.contentHash])])));
+					return json({ ok: true, ...await storeDerivedObject(env, outputName, {
+						content: merged.content, signature, notes: [],
+					}, objects, null) });
+				};
+				return preview ? await execute() : await withStorageWriter(env, execute);
+			}
+
 			if ((path === '/api/derived/preview' || path === '/api/derived/run') && method === 'POST') {
 				const body = (await request.json()) as Partial<DerivedRuleDefinition> & { id?: string };
 
@@ -2160,7 +2237,7 @@ if (path === '/api/status' && method === 'GET') {
                     if (path === '/api/derived/preview') return json({ ok: true, preview: previewDerived(definition, selection.objects, read.contents) });
                     const outcome = runDerived(definition, selection.objects, read.contents);
                     if (!outcome.ok || outcome.content === undefined) return json({ ok: false, error: outcome.problem, notes: outcome.notes, outputName: outcome.outputName }, 409);
-                    const stored = await storeDerivedObject(env, definition, outcome, selection, ruleId);
+                    const stored = await storeDerivedObject(env, definition.outputName, outcome, selection.objects, ruleId);
                     return json({ ok: true, ...stored });
                 };
                 return path === '/api/derived/run' ? await withStorageWriter(env, execute) : await execute();
@@ -2330,9 +2407,9 @@ async function readMergeContents(
  */
 async function storeDerivedObject(
 	env: Env,
-	definition: DerivedRuleDefinition,
-	outcome: DerivedRunOutcome,
-	selection: { objects: StoredObject[]; derivedIds: Set<number> },
+	outputName: string,
+	outcome: Pick<DerivedRunOutcome, 'content' | 'signature' | 'notes'>,
+	sources: StoredObject[],
 	ruleId: string | null,
 ): Promise<Record<string, unknown>> {
 	const content = outcome.content ?? '';
@@ -2341,8 +2418,8 @@ async function storeDerivedObject(
 
 	const now = nowIso();
 	const hostId = derivedHostId();
-	const objectKey = `derived/${crypto.randomUUID()}/${definition.outputName}`;
-	const path = `/${definition.outputName}`;
+	const objectKey = `derived/${crypto.randomUUID()}/${outputName}`;
+	const path = `/${outputName}`;
 
     if (bytes.byteLength > MAX_FILE_BYTES) throw new HttpError(413, 'the derived output exceeds the per-file limit');
     const admission = await checkFileBudget(env.DB, bytes.byteLength, env.BUCKET);
@@ -2352,19 +2429,19 @@ async function storeDerivedObject(
         if (ruleId) await env.DB.prepare('INSERT INTO derived_objects (object_id, rule_id, rule_signature, built_at) VALUES (?, ?, ?, ?)')
             .bind(id, ruleId, outcome.signature, now).run();
         await env.DB.prepare('INSERT OR REPLACE INTO object_flags (object_id, important, created_at) VALUES (?, 1, ?)').bind(id, now).run();
-        for (const source of selection.objects) await env.DB.prepare('INSERT INTO object_sources (object_id, source_object_id, source_hash) VALUES (?, ?, ?)')
+        for (const source of sources) await env.DB.prepare('INSERT INTO object_sources (object_id, source_object_id, source_hash) VALUES (?, ?, ?)')
             .bind(id, source.id, source.contentHash).run();
     });
 
 	return {
 		objectId,
-		outputName: definition.outputName,
+		outputName,
 		bytes: bytes.byteLength,
 		contentHash: hash,
 		signature: outcome.signature,
 		// Reported rather than implied: an interrupted write is the one outcome a caller has to be told about,
 		// because the interface would otherwise show a result whose provenance is missing.
-		sourcesRecorded: selection.objects.length,
+		sourcesRecorded: sources.length,
 		notes: outcome.notes,
 	};
 }

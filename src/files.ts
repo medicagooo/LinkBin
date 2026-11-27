@@ -8,12 +8,13 @@ import { newShareToken } from './share';
 import { MAX_FILE_BYTES, measureStorage, publishVersion, reclaimVersion, withStorageWriter } from './storage';
 import { storeStream } from './store';
 import { revokeFileLinks } from './file-links';
+import { zipStream } from './zip';
 
 export class FileProblem extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 interface FileEnv { DB: D1Database; BUCKET: R2Bucket }
-interface FileRow { id: number; host_id: string; path: string; object_key: string }
+interface FileRow { id: number; host_id: string; path: string; object_key: string; size_bytes: number; content_hash: string }
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } });
 
 function objectId(value: unknown): number {
@@ -22,10 +23,69 @@ function objectId(value: unknown): number {
   return id;
 }
 async function liveFile(db: D1Database, id: number): Promise<FileRow> {
-  const row = await db.prepare('SELECT id, host_id, path, object_key FROM objects WHERE id = ? AND deleted_at IS NULL AND superseded_by IS NULL')
+  const row = await db.prepare('SELECT id, host_id, path, object_key, size_bytes, content_hash FROM objects WHERE id = ? AND deleted_at IS NULL AND superseded_by IS NULL')
     .bind(id).first<FileRow>();
   if (!row) throw new FileProblem(404, 'no live stored file with that id');
   return row;
+}
+
+export function selectionIds(value: unknown, min: number): number[] {
+  if (!Array.isArray(value) || value.length < min || value.length > 200 ||
+      !value.every(id => Number.isSafeInteger(id) && id > 0) || new Set(value).size !== value.length) {
+    throw new FileProblem(400, 'Select ' + min + ' to 200 distinct stored files');
+  }
+  return value;
+}
+
+export async function selectedLiveFiles(db: D1Database, ids: number[]): Promise<FileRow[]> {
+  const rows: FileRow[] = [];
+  for (let start = 0; start < ids.length; start += 50) {
+    const batch = ids.slice(start, start + 50);
+    const { results } = await db.prepare(
+      'SELECT id, host_id, path, object_key, size_bytes, content_hash FROM objects ' +
+      'WHERE deleted_at IS NULL AND superseded_by IS NULL AND id IN (' + batch.map(() => '?').join(',') + ')',
+    ).bind(...batch).all<FileRow>();
+    rows.push(...results);
+  }
+  if (rows.length !== ids.length) {
+    const available = new Set(rows.map(row => row.id));
+    throw new FileProblem(409, 'Selected files are no longer current: ' + ids.filter(id => !available.has(id)).join(', ') + '. Refresh and select again.');
+  }
+  return rows.sort((a, b) => (a.host_id < b.host_id ? -1 : a.host_id > b.host_id ? 1 : a.path < b.path ? -1 : a.path > b.path ? 1 : a.id - b.id));
+}
+
+function archiveName(segment: string): string {
+  const cleaned = segment.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_').replace(/[. ]+$/, '');
+  if (!cleaned || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(cleaned)) return '_' + cleaned;
+  return cleaned;
+}
+
+async function downloadZip(env: FileEnv, ids: number[]): Promise<Response> {
+  const rows = await selectedLiveFiles(env.DB, ids);
+  const used = new Set<string>();
+  const entries = [];
+  for (const row of rows) {
+    const object = await env.BUCKET.head(row.object_key);
+    if (!object) throw new FileProblem(410, 'Stored file is missing: ' + row.host_id + ':' + row.path);
+    const directory = archiveName(row.host_id);
+    const base = archiveName(row.path.split('/').pop() || 'download');
+    let name = directory + '/' + base;
+    while (used.has(name.toLowerCase())) {
+      name = directory + '/' + row.id + '-' + name.slice(directory.length + 1);
+    }
+    used.add(name.toLowerCase());
+    entries.push({ name, size: object.size, open: async () => {
+      const current = await env.BUCKET.get(row.object_key);
+      if (!current) throw new Error('A ZIP source disappeared during download');
+      return current.body;
+    } });
+  }
+  return new Response(zipStream(entries), { headers: {
+    'content-type': 'application/zip',
+    'content-disposition': 'attachment; filename="linkbin-files.zip"',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  } });
 }
 
 /** Shared by operator downloads, direct links and password shares; names are safe HTTP header values. */
@@ -60,6 +120,11 @@ export async function manageFiles(env: FileEnv, request: Request): Promise<Respo
   if (path === '/api/files/download' && (request.method === 'GET' || request.method === 'HEAD')) {
     const row = await liveFile(env.DB, objectId(url.searchParams.get('id')));
     return downloadFile(env.BUCKET, row.object_key, row.path, request.method === 'HEAD');
+  }
+  if (path === '/api/files/download-zip' && request.method === 'GET') {
+    const raw = url.searchParams.get('ids') ?? '';
+    if (!/^\d+(,\d+)*$/.test(raw)) throw new FileProblem(400, 'Select files to download');
+    return downloadZip(env, selectionIds(raw.split(',').map(Number), 1));
   }
   if (path === '/api/files/upload' && request.method === 'POST') {
     const name = url.searchParams.get('name') ?? '';

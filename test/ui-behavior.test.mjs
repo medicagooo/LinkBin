@@ -93,12 +93,13 @@ test('file-row sharing opens links and selects a file outside the picker first p
   assert.match(p.get('shareSelected').textContent, /outside-first-page/);
 });
 
-test('file rows keep direct link controls but hide download and id-copy actions', async () => {
+test('file rows keep direct links and download while removing path copy and importance controls', async () => {
   const p = await page({ '/api/file-links': { links: [{ host_id: file.hostId, path: file.path, url: 'http://localhost/d/fixture', token: 'fixture' }] } });
   const target = p.get('objectlist').querySelector('.file-target');
   const tail = p.get('objectlist').querySelector('.rule-tail');
   assert.equal(tail.hidden, true);
-  assert.doesNotMatch(tail.textContent, /Download|Copy id/);
+  assert.doesNotMatch(tail.textContent, /Copy path|Copy id|Mark important/);
+  assert.equal(tail.querySelector('a').href, '/api/files/download?id=1');
   await target.dispatch('click');
   assert.equal(tail.hidden, false);
   assert.match(tail.textContent, /Copy direct link/);
@@ -135,44 +136,67 @@ test('unreachable and stopped collection receipts preserve their actual outcomes
   }
 });
 
-test('preview must succeed for the current definition before saving a merge', async () => {
-  const p = await page({ '/api/derived/preview': { preview: { ok: true, sources: ['demo:/configs/a.yaml'], perPattern: [{ pattern: '/configs/*.yaml', matched: 1 }], sourceCount: 1, sourceBytes: 42, bytes: 42 } }, '/api/derived': { id: 'fixture' }, '/api/derived/run': { ok: true, bytes: 42 } });
-  p.get('m-name').value = 'merged.yaml'; p.get('m-patterns').value = '/configs/*.yaml';
-  await p.get('m-name').dispatch('input');
-  assert.equal(p.get('saveMerge').disabled, true);
-  await p.click('previewMerge'); assert.equal(p.get('saveMerge').disabled, false);
-  await p.click('saveMerge'); assert.match(p.get('mergePreview').textContent, /Rule saved/);
-  assert.equal(p.get('buildMerge').disabled, false);
-  assert.equal(p.calls.filter(c => c.path === '/api/derived/run').length, 0);
-  await p.click('buildMerge'); assert.match(p.get('mergePreview').textContent, /42/);
-  assert.equal(p.calls.filter(c => c.path === '/api/derived/run').length, 1);
-  p.get('m-patterns').value = '/other.yaml'; await p.get('m-patterns').dispatch('input');
-  assert.equal(p.get('saveMerge').disabled, true);
+test('YAML selection requires a fresh clean preview and exposes the merged download', async () => {
+  const another = { ...file, id: 2, hostId: 'other' };
+  const p = await page({
+    '/api/objects': { objects: [file, another], total: 2 },
+    '/api/derived/yaml': (_path, init) => JSON.parse(init.body).preview
+      ? { ok: true, sources: ['demo:/configs/a.yaml', 'other:/configs/a.yaml'], bytes: 42 }
+      : { ok: true, objectId: 3, bytes: 42 },
+  });
+  const rows = p.get('objectlist').querySelectorAll('.file-check');
+  for (const checkbox of rows) { checkbox.checked = true; await checkbox.dispatch('change'); }
+  assert.equal(p.get('downloadSelected').getAttribute('href'), '/api/files/download-zip?ids=1,2');
+  await p.click('mergeSelected');
+  assert.equal(p.get('merges-panel').hidden, false);
   assert.equal(p.get('buildMerge').disabled, true);
+  await p.click('previewMerge');
+  assert.equal(p.get('buildMerge').disabled, false);
+  p.get('m-name').value = 'different.yaml';
+  await p.get('m-name').dispatch('input');
+  assert.equal(p.get('buildMerge').disabled, true);
+  await p.click('previewMerge');
+  await p.click('buildMerge');
+  assert.equal(p.get('mergePreview').querySelector('a').href, '/api/files/download?id=3');
+  assert.deepEqual(JSON.parse(p.calls.filter(c => c.path === '/api/derived/yaml').at(-1).body),
+    { outputName: 'different.yaml', ids: [1, 2], preview: false });
 });
 
-test('merged-all preset checks each of its eight required sources', async () => {
-  const p = await page({ '/api/objects': path => path.includes('bytevirt') ? { objects: [{ ...file, path: '/bytevirt.yaml' }], total: 1 } : { objects: [file], total: 1 } });
-  await p.click('profilePreset');
-  assert.equal(p.get('presetStatus').querySelectorAll('li').length, 8);
-  assert.match(p.get('presetStatus').textContent, /Source available/);
-  assert.match(p.get('presetStatus').textContent, /matched nothing/);
-  assert.equal(p.get('saveMerge').disabled, true);
+test('the clmi.yaml template selects the current eight files and blocks submission on conflicts', async () => {
+  const examples = Array.from({ length: 8 }, (_, i) => ({ ...file, id: i + 1, hostId: 'host-' + i, path: '/etc/s-box/clmi.yaml' }));
+  const p = await page({
+    '/api/objects': path => path.includes('path=%2Fetc%2Fs-box%2Fclmi.yaml')
+      ? { objects: examples, total: 8 } : { objects: [file], total: 1 },
+    '/api/derived/yaml': { status: 409, body: { conflicts: [
+      { field: 'proxy-groups', sources: ['host-1:/etc/s-box/clmi.yaml', 'host-2:/etc/s-box/clmi.yaml'], problem: 'Same name' },
+    ] } },
+  });
+  await p.click('yamlTemplate');
+  assert.equal(p.get('yamlChoices').querySelectorAll('.file-check').filter(input => input.checked).length, 8);
+  assert.match(p.get('mergePreview').textContent, /Selected 8/);
+  await p.click('previewMerge');
+  assert.match(p.get('mergePreview').textContent, /proxy-groups.*host-1.*host-2/);
+  assert.equal(p.get('buildMerge').disabled, true);
+  await p.click('buildMerge');
+  assert.equal(p.calls.filter(c => c.path === '/api/derived/yaml').length, 1);
 });
 
-test('merge results hide actions and source paths until the result is opened', async () => {
-  const p = await page({ '/api/derived/status': { rules: [{ ruleId: 'fixture', outputName: 'merged.yaml', current: true, objectId: 3, sources: [{ hostId: 'demo', path: '/secret.yaml' }] }] }, '/api/derived': { rules: [{ id: 'fixture', stored: true, outputName: 'merged.yaml', combination: 'concat', sources: [{ hostId: 'demo', pattern: '/secret.yaml' }] }] } });
-  const result = p.get('mergelist').querySelector('.merge-head');
-  assert.equal(p.get('mergelist').querySelector('.rule-tail').hidden, true);
-  assert.doesNotMatch(p.get('mergelist').textContent, /secret\.yaml/);
-  assert.equal(p.get('mergelist').querySelectorAll('button').some(b => b.textContent === 'Build now'), false);
-  await result.dispatch('click');
-  assert.equal(p.get('mergelist').querySelector('.rule-tail').hidden, false);
-  assert.equal(p.get('mergelist').querySelector('a').href, '/api/files/download?id=3');
-  await p.get('mergelist').querySelectorAll('button').find(b => b.textContent === 'Open rule').dispatch('click'); await p.flush();
-  assert.equal(p.get('m-name').value, 'merged.yaml');
-  assert.equal(p.get('m-combination').value, 'concat');
-  assert.equal(p.get('m-patterns').value, 'demo:/secret.yaml');
+test('manual collection recovery replaces the host row and its stale warning', async () => {
+  let recovered = false;
+  const p = await page({
+    '/api/runs': () => ({ targetSeconds: 1500, hosts: [
+      { id: 'demo', label: 'Demo host', enabled: true, attention: recovered ? null : 'late',
+        run: { id: recovered ? 2 : 1, startedAt: '2026-10-08T00:00:00Z', outcome: recovered ? 'success' : 'problems',
+          stored: recovered ? 1 : 0, skipped: 0, failed: recovered ? 0 : 1, issueCount: recovered ? 0 : 1 } },
+    ] }),
+    '/api/collect': () => { recovered = true; return { ok: true, run: true, machineId: 'demo', totals: { stored: 1 } }; },
+  });
+  assert.match(p.get('runlist').textContent, /past 25 min/);
+  assert.equal(p.get('runlist').querySelectorAll('li').length, 1);
+  await p.click('collectNow');
+  assert.doesNotMatch(p.get('runlist').textContent, /past 25 min/);
+  assert.equal(p.get('runlist').querySelectorAll('li').length, 1);
+  assert.match(p.get('runlist').textContent, /1 stored.*0 failed/);
 });
 
 test('late search replies cannot replace the latest file results', async () => {

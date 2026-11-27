@@ -650,7 +650,7 @@ function unionDocuments(
  *
  * Tagging costs nothing and makes the comparison injective for the values a configuration file can contain.
  */
-function canonicalForm(value: unknown): string {
+export function canonicalForm(value: unknown): string {
 	return JSON.stringify(sortDeep(value));
 }
 
