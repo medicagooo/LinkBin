@@ -82,6 +82,15 @@
       "status": "active",
       "integration": "unmerged",
       "branch": "1127-files-yaml"
+    },
+    {
+      "task": "1127-file-maintenance",
+      "state": ".branch-records/1127-file-maintenance/state.json",
+      "events": ".branch-records/1127-file-maintenance/events.jsonl",
+      "purpose": "Align Files rows and toolbar, delete selected files and overwrite same-name uploads from YAML merge",
+      "status": "active",
+      "integration": "unmerged",
+      "branch": "1127-file-maintenance"
     }
   ],
   "active": [
@@ -91,7 +100,8 @@
     "1008-ui-layout-repair",
     "1010-file-actions-scripts",
     "1010-webdav-smb",
-    "1127-files-yaml"
+    "1127-files-yaml",
+    "1127-file-maintenance"
   ],
   "pending": [
     "vps-file-hub-e038: push main to origin to deploy the UI authentication fix (predeclared; awaiting execution)",
@@ -103,7 +113,8 @@
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
     "1010-webdav-smb-e008: push main non-force (predeclared)",
-    "1127-files-yaml-e003"
+    "1127-files-yaml-e003",
+    "1127-file-maintenance-e002"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",

@@ -1,0 +1,23 @@
+{
+  "purpose": "Align Files rows and toolbar, delete selected files and overwrite same-name uploads from YAML merge",
+  "requirements": [
+    "Use the same toolbar control styles and align the source column across rows",
+    "Confirm and delete selected exact file versions; process selected outputs before inputs and report results",
+    "For a same-name YAML output, replace the existing @uploads file after a successful preview; retain links to latest and other source identities",
+    "Review, repair, validate offline and non-force push to GitHub main"
+  ],
+  "constraints": [
+    "Preserve existing retention, session checks, source dependencies and legacy APIs",
+    "No direct production data write"
+  ],
+  "acceptance": [
+    "Use the same toolbar control styles and align the source column across rows",
+    "Confirm and delete selected exact file versions; process selected outputs before inputs and report results",
+    "For a same-name YAML output, replace the existing @uploads file after a successful preview; retain links to latest and other source identities",
+    "Review, repair, validate offline and non-force push to GitHub main"
+  ],
+  "status": "active",
+  "integration": "unmerged",
+  "evidence": [],
+  "next": "Create the declared worktree"
+}
