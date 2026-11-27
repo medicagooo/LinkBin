@@ -111,7 +111,8 @@
     "1008-ui-layout-repair-e005: integrate reviewed UI into main preserving original ledger delta (predeclared)",
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
-    "1010-webdav-smb-e008: push main non-force (predeclared)"
+    "1010-webdav-smb-e008: push main non-force (predeclared)",
+    "1127-file-maintenance-e003"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",
@@ -420,6 +421,25 @@
         "1127-files-yaml-e003"
       ],
       "main_integration_date": "2026-11-28"
+    },
+    {
+      "id": "C-016",
+      "domain": "file management / YAML publishing",
+      "request": "1127-file-maintenance-e001",
+      "requirement_date": "2026-11-28",
+      "implementation_date": "2026-11-28",
+      "deployment_date": null,
+      "before": "The ZIP link used link styling and the source column shifted with row metadata. Deletion was one file at a time. Merge YAML only published in the combined-file namespace.",
+      "after": "Files uses aligned source cells and shared toolbar controls. Batch deletion confirms selected versions, processes dependent outputs first and reports each outcome. A same-name upload selected as the merge target in preview is overwritten in its original namespace.",
+      "rules": "The exact replacement is checked under the writer lease. Merge dependency loops are refused. Existing latest-version links follow replacement. Retryable partial deletions stay selected.",
+      "status": "implemented, reviewed and verified offline; main publication predeclared",
+      "evidence": [
+        ".scratch/1127-file-maintenance/spec.md",
+        "docs/ui-workflows.md",
+        "6d8754b",
+        "28fde8d",
+        "1127-file-maintenance-e003"
+      ]
     }
   ],
   "notes": "C-001/C-002 describe historical deployment and security cleanup before authentication and probe removal; their before/after statements are not current architecture. C-003 records the host form change. Collection, downloads and derived routes now exist; C-004/C-005/C-006 record the 2026-10-08 full-code repairs with offline verification, separately from unverified live deployment. See the latest checkpoint in .scratch/vps-file-hub/STATE.md. C-011 records UI layout/workflow repair; C-012 records the explicit merge generation and file-action disclosure change; latest checkpoint is .branch-records/1010-file-actions-scripts/state.json."

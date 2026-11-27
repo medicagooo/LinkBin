@@ -18,6 +18,11 @@
   ],
   "status": "active",
   "integration": "unmerged",
-  "evidence": [],
-  "next": "Create the declared worktree"
+  "evidence": [
+    "767 Worker tests across 48 suites",
+    "28 UI tests passed; UI and migration guards and Wrangler dry-run passed",
+    "Standards and Spec re-review passed for 28fde8d",
+    "Browser checked column alignment and matching controls at 1310, 800 and 390 pixels"
+  ],
+  "next": "Confirm GitHub main is still the recorded base, push the declaration commit to refs/heads/main, verify the remote SHA and check the live page."
 }
