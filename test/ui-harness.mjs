@@ -87,7 +87,7 @@ export async function page(overrides = {}, options = {}) {
   const context = { document, console, URL, URLSearchParams, AbortController, navigator: { language: options.locale || 'en', clipboard: options.clipboard },
     location: { search: '', hash: '', origin: 'http://localhost' }, localStorage: { getItem() { return null; }, setItem() {} },
     setTimeout: (fn, ms) => { if (ms < 1000) queueMicrotask(fn); return 1; }, clearTimeout() {},
-    alert() {}, confirm: () => true,
+    alert() {}, confirm: options.confirm || (() => true),
     fetch: async (path, init = {}) => {
       calls.push({ path, ...init });
       const route = new URL(path, 'http://localhost').pathname;

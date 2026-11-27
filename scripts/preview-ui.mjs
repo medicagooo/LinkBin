@@ -6,6 +6,9 @@ import { fixture, file, host } from '../test/ui-harness.mjs';
 const hosts = Array.from({ length: 8 }, (_, i) => ({ ...host, id: 'host-' + (i + 1), label: 'Host ' + (i + 1) }));
 const files = hosts.map((host, i) => ({ ...file, id: i + 1, hostId: host.id, path: '/etc/s-box/clmi.yaml', sizeBytes: 4096 + i }));
 files.push({ ...file, id: 20, path: '/etc/linkbin/configurations/' + 'long-path-'.repeat(12) + 'settings.yaml', sizeBytes: 8192, important: true });
+files[0].mtime = Math.floor(Date.now() / 1000) - 3300;
+files.push({ ...file, id: 21, path: '/merged-all.yaml', hostId: '@uploads', sizeBytes: 31539 });
+files.push({ ...file, id: 22, path: '/merged-sample.yaml', hostId: '@derived', important: true, sizeBytes: 19456 });
 const port = Number(process.env.LINKBIN_UI_PORT || 8799);
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, `http://127.0.0.1:${port}`);

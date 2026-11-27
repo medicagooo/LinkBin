@@ -205,8 +205,10 @@ export function renderIndexPage(locale: Locale = 'en'): string {
           <span class="hint" id="fileSelectedCount" role="status"></span>
           <a class="ghost small" id="downloadSelected" target="_blank" rel="noopener" aria-disabled="true" data-i18n="files.zip">Download ZIP</a>
           <button type="button" class="ghost small" id="mergeSelected" disabled data-i18n="yaml.selected">Merge selected YAML</button>
+          <button type="button" class="ghost small danger" id="deleteSelected" disabled data-i18n="files.deleteSelected">Delete selected</button>
           <button type="button" class="ghost small" id="clearSelected" disabled data-i18n="files.clearSelection">Clear selection</button>
         </div>
+        <div id="deleteSelectedResult" role="status"></div>
         <div id="objectlist"></div>
       </section>
       <section class="glass direct" data-panel="links" aria-labelledby="direct-h">
@@ -1020,12 +1022,15 @@ export function renderIndexPage(locale: Locale = 'en'): string {
       target.appendChild(node('span', 'share-size', bytes(o.sizeBytes)));
       li.appendChild(target);
 
-      li.appendChild(chip(o.hostId, 'quiet'));
-      if (o.important) li.appendChild(chip(t('browse.protected'), 'ok'));
-      if (!o.live) li.appendChild(chip(t('browse.replaced'), 'warn'));
+      var source = chip(o.hostId, 'quiet');
+      source.classList.add('file-source');
+      li.appendChild(source);
+      var metadata = node('div', 'file-metadata');
+      if (o.important) metadata.appendChild(chip(t('browse.protected'), 'ok'));
+      if (!o.live) metadata.appendChild(chip(t('browse.replaced'), 'warn'));
       // Only when the server actually looked. An absent value means "not checked", and rendering that as gone
       // would claim a present file had been reclaimed.
-      if (o.bytesPresent === false) li.appendChild(chip(t('browse.gone'), 'warn'));
+      if (o.bytesPresent === false) metadata.appendChild(chip(t('browse.gone'), 'warn'));
 
       // WHEN it was stored, and WHEN the machine last saw it. Two different facts, and the second is the one that
       // answers "is this stale": a file stored a month ago and unchanged since is current, while one stored an
@@ -1035,9 +1040,10 @@ export function renderIndexPage(locale: Locale = 'en'): string {
       // modification time the machine did not report, must say nothing — "1970" and "just now" are both
       // inventions, and the second is the more dangerous because it looks current.
       var stored = agoIso(o.createdAt);
-      if (stored) li.appendChild(node('span', 'hint file-meta', t('browse.storedAgo').replace('{v}', stored)));
+      if (stored) metadata.appendChild(node('span', 'hint file-meta', t('browse.storedAgo').replace('{v}', stored)));
       var seen = agoMachineSeconds(o.mtime);
-      if (seen) li.appendChild(chip(t('browse.seenAgo').replace('{v}', seen), 'quiet'));
+      if (seen) metadata.appendChild(chip(t('browse.seenAgo').replace('{v}', seen), 'quiet'));
+      li.appendChild(metadata);
 
       var tail = node('div', 'rule-tail');
       tail.hidden = true;
@@ -1101,7 +1107,7 @@ export function renderIndexPage(locale: Locale = 'en'): string {
         var remove = node('button', 'ghost small', t('files.delete'));
         remove.type = 'button';
         remove.addEventListener('click', function () {
-          if (!confirm(t('files.deleteConfirm').replace('{path}', o.path))) return;
+          if (fileDeleteBusy || !confirm(t('files.deleteConfirm').replace('{path}', o.path))) return;
           remove.disabled = true;
           api('/api/files/delete', { method: 'POST', body: JSON.stringify({ id: o.id }) }).then(function (r) {
             remove.disabled = false;
@@ -3117,17 +3123,25 @@ h4.sub { font-size: 12.5px; font-weight: 620; color: var(--muted); margin: 22px 
 @media (max-width: 480px) { #hostlist { grid-template-columns: minmax(0, 1fr); } }
 .file-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
 .file-toolbar [aria-disabled="true"] { opacity: .5; cursor: default; }
-.rule.file-row { display: grid; grid-template-columns: auto minmax(0, 2fr) minmax(0, 1fr) repeat(2, auto); gap: 8px 12px; }
+.rule.file-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) clamp(8rem, 22%, 13rem) clamp(10rem, 36%, 18rem);
+  gap: 8px 12px;
+}
 .file-row .rule-tail { grid-column: 2 / -1; }
 .file-row .file-target { min-width: 0; }
-.file-row .pattern { overflow-wrap: anywhere; }
+.file-row .pattern, .file-row .file-source, #deleteSelectedResult li { overflow-wrap: anywhere; }
+.file-row .file-source { justify-self: start; max-width: 100%; white-space: normal; }
+.file-metadata { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.file-metadata .hint { margin: 0; }
+.file-metadata .chip { white-space: normal; }
 .file-check { width: 1rem; height: 1rem; accent-color: var(--blue); }
 .yaml-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; cursor: pointer; }
 .yaml-choice .pattern, .latest-run .host-label { overflow-wrap: anywhere; }
 .merge-preview li { overflow-wrap: anywhere; }
 @media (max-width: 750px) {
-  .rule.file-row { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .file-row .file-meta { grid-column: 2 / -1; justify-self: start; }
+  .rule.file-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 34%); }
+  .file-row .file-metadata { grid-column: 2 / -1; }
 }
 .host {
   padding: 13px 14px; border-radius: var(--r-lg);
@@ -3190,12 +3204,12 @@ textarea { font-size: 12.5px; line-height: 1.5; resize: vertical; }
 .formmsg.err { color: var(--err); }
 .formmsg.busy { color: var(--muted); }
 
-button {
+button, .file-toolbar a.ghost {
   border: 1px solid var(--edge-line); background: var(--glass-strong);
   padding: 9px 16px; border-radius: var(--r-md); cursor: pointer;
   transition: transform .16s var(--ease), border-color .18s var(--ease), background .18s var(--ease);
 }
-button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--blue) 55%, var(--glass-line)); }
+button:hover:not(:disabled), .file-toolbar a.ghost[href]:hover { border-color: color-mix(in srgb, var(--blue) 55%, var(--glass-line)); }
 button:active:not(:disabled) { transform: translateY(1px) scale(.995); }
 button:disabled { opacity: .55; cursor: default; }
 button.primary {
@@ -3208,8 +3222,9 @@ button.primary {
    completes a panel — saving a host. Secondary creates ("add rule", "add host", "create tables")
    take the quiet treatment so the page has a single focal point instead of four. */
 button.quiet { background: var(--glass-strong); font-weight: 560; }
-button.ghost { background: transparent; }
-button.small { padding: 7px 12px; font-size: 13px; }
+button.ghost, .file-toolbar a.ghost { background: transparent; }
+.file-toolbar a.ghost { color: inherit; text-decoration: none; font: inherit; }
+button.small, .file-toolbar a.ghost.small { padding: 7px 12px; font-size: 13px; }
 button.wide { width: 100%; }
 button.danger:hover:not(:disabled) { border-color: var(--err); color: var(--err); }
 

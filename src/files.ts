@@ -54,6 +54,37 @@ export async function selectedLiveFiles(db: D1Database, ids: number[]): Promise<
   return rows.sort((a, b) => (a.host_id < b.host_id ? -1 : a.host_id > b.host_id ? 1 : a.path < b.path ? -1 : a.path > b.path ? 1 : a.id - b.id));
 }
 
+/** The order uses current paths because a newer source version can still have older dependents. */
+async function deletionOrder(db: D1Database, ids: number[]): Promise<number[]> {
+  const { results } = await db.prepare(
+    'WITH selected(id) AS (SELECT value FROM json_each(?)) ' +
+    'SELECT DISTINCT picked.id AS source, output.id AS dependent FROM selected ' +
+    'JOIN objects picked ON picked.id = selected.id ' +
+    'JOIN objects input ON input.host_id = picked.host_id AND input.path = picked.path ' +
+    'JOIN object_sources provenance ON provenance.source_object_id = input.id ' +
+    'JOIN objects output ON output.id = provenance.object_id ' +
+    'WHERE output.id IN (SELECT id FROM selected) AND output.id != picked.id ' +
+    'AND output.deleted_at IS NULL AND output.superseded_by IS NULL',
+  ).bind(JSON.stringify(ids)).all<{ source: number; dependent: number }>();
+  const dependents = new Map<number, number[]>();
+  for (const edge of results) {
+    const existing = dependents.get(edge.source) ?? [];
+    existing.push(edge.dependent);
+    dependents.set(edge.source, existing);
+  }
+  const pending = new Set(ids);
+  const ordered: number[] = [];
+  while (pending.size) {
+    const ready = [...pending].filter(id => !dependents.get(id)?.some(dependent => pending.has(dependent)));
+    if (!ready.length) return [...ordered, ...pending];
+    for (const id of ready) {
+      pending.delete(id);
+      ordered.push(id);
+    }
+  }
+  return ordered;
+}
+
 function archiveName(segment: string): string {
   const cleaned = segment.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, '_').replace(/[. ]+$/, '');
   if (!cleaned || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(cleaned)) return '_' + cleaned;
@@ -164,13 +195,17 @@ export async function manageFiles(env: FileEnv, request: Request): Promise<Respo
       }
     });
   }
+  if (path === '/api/files/delete-plan' && request.method === 'POST') {
+    const body = await request.json().catch(() => null) as { ids?: unknown } | null;
+    return json({ ok: true, ids: await deletionOrder(env.DB, selectionIds(body?.ids, 1)) });
+  }
   if (path === '/api/files/delete' && request.method === 'POST') {
     const body = await request.json() as { id?: unknown };
     return withStorageWriter(env, async () => {
       const row = await liveFile(env.DB, objectId(body.id));
       const dependency = await env.DB.prepare(`SELECT output.id FROM object_sources os JOIN objects input ON input.id = os.source_object_id
         JOIN objects output ON output.id = os.object_id WHERE input.host_id = ? AND input.path = ?
-        AND output.deleted_at IS NULL AND output.superseded_by IS NULL LIMIT 1`).bind(row.host_id, row.path).first();
+        AND output.id != ? AND output.deleted_at IS NULL AND output.superseded_by IS NULL LIMIT 1`).bind(row.host_id, row.path, row.id).first();
       if (dependency) throw new FileProblem(409, 'this file is used by a live combined file; delete the combined file first');
       const at = new Date().toISOString();
       await revokeFileLinks(env.DB, row.host_id, row.path, at);

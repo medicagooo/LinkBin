@@ -17,15 +17,16 @@
     "Authenticated ZIP with same-name files from different hosts",
     "Verified sample shape, structured conflict output and no publication on conflict"
   ],
-  "status": "active",
-  "integration": "unmerged",
+  "status": "complete",
+  "integration": "verified",
   "evidence": [
     "Eight current live object downloads match the object index SHA-256 values",
     "48 Worker suites, 763 tests; 25 UI tests passed",
     "760 passed in the parallel run; the three existing timeouts passed in a serial rerun of the same commit",
     "Both code review axes completed and re-reviewed b47e875",
     "UI and migration guards, offline Wrangler build, three browser widths and independent ZIP extraction passed",
-    "Eight signed-in source downloads reproduced three YAML conflicts with all eight sources listed"
+    "Eight signed-in source downloads reproduced three YAML conflicts with all eight sources listed",
+    "GitHub origin/main verified at 8f03f57553ed0337c316e7124f56b232a9ff3ed9. Live site displayed eight latest host results and blocked generation on the three current template conflicts."
   ],
-  "next": "Verify origin/main still points to the recorded base, push the declaration commit with git push origin HEAD:refs/heads/main, and compare the remote ref with local HEAD."
+  "next": "None for this release. Follow-on Files maintenance at .scratch/1127-file-maintenance/spec.md."
 }

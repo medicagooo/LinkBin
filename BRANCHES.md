@@ -79,8 +79,8 @@
       "state": ".branch-records/1127-files-yaml/state.json",
       "events": ".branch-records/1127-files-yaml/events.jsonl",
       "purpose": "Latest collection result per host, host cards, ZIP file downloads, and selected YAML merging",
-      "status": "active",
-      "integration": "unmerged",
+      "status": "complete",
+      "integration": "verified",
       "branch": "1127-files-yaml"
     },
     {
@@ -100,7 +100,6 @@
     "1008-ui-layout-repair",
     "1010-file-actions-scripts",
     "1010-webdav-smb",
-    "1127-files-yaml",
     "1127-file-maintenance"
   ],
   "pending": [
@@ -112,9 +111,7 @@
     "1008-ui-layout-repair-e005: integrate reviewed UI into main preserving original ledger delta (predeclared)",
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
-    "1010-webdav-smb-e008: push main non-force (predeclared)",
-    "1127-files-yaml-e003",
-    "1127-file-maintenance-e002"
+    "1010-webdav-smb-e008: push main non-force (predeclared)"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",
@@ -410,18 +407,19 @@
       "request": "1127-files-yaml-e001",
       "requirement_date": "2026-11-28",
       "implementation_date": "2026-11-28",
-      "deployment_date": null,
+      "deployment_date": "2026-11-28",
       "before": "Collection showed all recent runs and a single freshness alert. Host and rule panels shared a row. File actions included path copy and marking importance, and merge setup used stored rules and glob patterns.",
       "after": "Collection shows the most recent result and an overdue warning per host. Host cards sit above rules. Files support single-file actions and multi-file ZIP downloads organized by host. Merge YAML previews exact selected file versions and publishes a result with provenance only after a conflict-free merge.",
       "rules": "The eight current clmi.yaml files share three group names with differing members. The template reports the conflicting sources and generates no file. Existing importance flags, receipts, merge rules and APIs are retained.",
-      "status": "implemented and verified offline; main publication predeclared",
+      "status": "integrated into origin/main and verified on the live site",
       "evidence": [
         ".scratch/1127-files-yaml/spec.md",
         "docs/ui-workflows.md",
         "eea3878",
         "b47e875",
         "1127-files-yaml-e003"
-      ]
+      ],
+      "main_integration_date": "2026-11-28"
     }
   ],
   "notes": "C-001/C-002 describe historical deployment and security cleanup before authentication and probe removal; their before/after statements are not current architecture. C-003 records the host form change. Collection, downloads and derived routes now exist; C-004/C-005/C-006 record the 2026-10-08 full-code repairs with offline verification, separately from unverified live deployment. See the latest checkpoint in .scratch/vps-file-hub/STATE.md. C-011 records UI layout/workflow repair; C-012 records the explicit merge generation and file-action disclosure change; latest checkpoint is .branch-records/1010-file-actions-scripts/state.json."

@@ -159,7 +159,7 @@ test('YAML selection requires a fresh clean preview and exposes the merged downl
   await p.click('buildMerge');
   assert.equal(p.get('mergePreview').querySelector('a').href, '/api/files/download?id=3');
   assert.deepEqual(JSON.parse(p.calls.filter(c => c.path === '/api/derived/yaml').at(-1).body),
-    { outputName: 'different.yaml', ids: [1, 2], preview: false });
+    { outputName: 'different.yaml', ids: [1, 2], preview: false, overwriteUploads: true, replaceId: null });
 });
 
 test('the clmi.yaml template selects the current eight files and blocks submission on conflicts', async () => {
@@ -309,4 +309,57 @@ test('a failed automatic login after password setup keeps management hidden', as
   assert.equal(p.get('workspace').hidden, true);
   assert.match(p.get('gate-hint').textContent, /login unavailable/);
   assert.equal(p.calls.filter(c => c.path === '/api/hosts').length, 0);
+});
+
+test('batch delete confirms once, uses the planned order, and keeps retryable failures selected', async () => {
+  const files = [file, { ...file, id: 2, hostId: '@derived' }, { ...file, id: 3, hostId: '@uploads' }];
+  const removed = new Set();
+  const confirms = [];
+  const p = await page({
+    '/api/objects': () => ({ objects: files.filter(file => !removed.has(file.id)), total: files.length - removed.size }),
+    '/api/files/delete-plan': { ok: true, ids: [2, 1] },
+    '/api/files/delete': (_path, init) => {
+      const { id } = JSON.parse(init.body);
+      if (id === 1) return { status: 409, body: { error: 'still used by a combined file' } };
+      removed.add(id);
+      return { ok: true, deleted: id };
+    },
+  }, { confirm: message => { confirms.push(message); return confirms.length > 1; } });
+  for (const checkbox of p.get('objectlist').querySelectorAll('.file-check').slice(0, 2)) {
+    checkbox.checked = true;
+    await checkbox.dispatch('change');
+  }
+  await p.click('deleteSelected');
+  assert.equal(p.calls.filter(call => call.path === '/api/files/delete-plan').length, 0);
+  await p.click('deleteSelected');
+  assert.equal(confirms.length, 2);
+  assert.match(confirms[1], /Delete 2 selected files/);
+  assert.deepEqual(p.calls.filter(call => call.path === '/api/files/delete').map(call => JSON.parse(call.body).id), [2, 1]);
+  assert.match(p.get('deleteSelectedResult').textContent, /Deleted 1.*Failed 1.*demo:\/configs\/a.yaml.*still used/);
+  assert.match(p.get('fileSelectedCount').textContent, /^1 selected/);
+  assert.equal(p.get('downloadSelected').getAttribute('href'), '/api/files/download-zip?ids=1');
+});
+
+test('YAML overwrite shows the target and sends the exact previewed version', async () => {
+  const same = { ...file, id: 2, hostId: '@uploads', path: '/merged.yaml' };
+  const p = await page({
+    '/api/objects': { objects: [file, same], total: 2 },
+    '/api/derived/yaml': (_path, init) => JSON.parse(init.body).preview
+      ? { ok: true, sources: ['demo:/configs/a.yaml', '@uploads:/merged.yaml'], replacement: same, bytes: 42 }
+      : { ok: true, objectId: 3, bytes: 42 },
+  });
+  for (const checkbox of p.get('objectlist').querySelectorAll('.file-check')) {
+    checkbox.checked = true;
+    await checkbox.dispatch('change');
+  }
+  await p.click('mergeSelected');
+  await p.click('previewMerge');
+  assert.equal(p.get('buildMerge').textContent, 'Overwrite file');
+  assert.match(p.get('mergePreview').textContent, /replace @uploads:\/merged.yaml/);
+  await p.click('buildMerge');
+  const requests = p.calls.filter(call => call.path === '/api/derived/yaml').map(call => JSON.parse(call.body));
+  assert.equal(requests[0].overwriteUploads, true);
+  assert.equal(requests[1].replaceId, 2);
+  assert.match(p.get('mergePreview').textContent, /Replaced @uploads:\/merged.yaml/);
+  assert.match(p.get('fileSelectedCount').textContent, /^1 selected/);
 });

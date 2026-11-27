@@ -17,6 +17,7 @@ export const WORKFLOW_SCRIPT = `
   var usageCache = null;
   var verifiedMerge = null;
   var fileSelection = new Map();
+  var fileDeleteBusy = false;
   var yamlSelection = new Map();
   var yamlOffset = 0;
   var mergeBusy = false;
@@ -101,7 +102,8 @@ export const WORKFLOW_SCRIPT = `
     var ready = request.ids.length >= 2 && /\\.ya?ml$/i.test(request.outputName);
     var editingDisabled = mergeGenerating || yamlTemplateBusy;
     $('previewMerge').disabled = !ready || mergeBusy || editingDisabled;
-    $('buildMerge').disabled = !ready || mergeBusy || editingDisabled || JSON.stringify(request) !== verifiedMerge;
+    $('buildMerge').disabled = !ready || mergeBusy || editingDisabled || JSON.stringify(request) !== (verifiedMerge && verifiedMerge.snapshot);
+    $('buildMerge').textContent = t(verifiedMerge && verifiedMerge.replacement ? 'yaml.replace' : 'yaml.build');
     $('yamlTemplate').disabled = editingDisabled;
     $('clearYamlSelection').disabled = editingDisabled || !request.ids.length;
     $('yamlSearch').disabled = editingDisabled;
@@ -231,12 +233,18 @@ export const WORKFLOW_SCRIPT = `
   function updateFileSelection() {
     var count = fileSelection.size;
     var link = $('downloadSelected');
-    link.setAttribute('aria-disabled', String(!count));
-    if (count) link.setAttribute('href', '/api/files/download-zip?ids=' + Array.from(fileSelection.keys()).join(','));
+    var disabled = !count || fileDeleteBusy;
+    link.setAttribute('aria-disabled', String(disabled));
+    if (!disabled) link.setAttribute('href', '/api/files/download-zip?ids=' + Array.from(fileSelection.keys()).join(','));
     else link.removeAttribute('href');
     $('fileSelectedCount').textContent = t('files.selectedCount', { n: count });
-    $('clearSelected').disabled = !count;
-    $('mergeSelected').disabled = count < 2 || !Array.from(fileSelection.values()).every(isYaml);
+    $('deleteSelected').disabled = disabled;
+    $('clearSelected').disabled = disabled;
+    $('mergeSelected').disabled = fileDeleteBusy || count < 2 || !Array.from(fileSelection.values()).every(isYaml);
+    $('objectlist').querySelectorAll('.file-check').forEach(function (input) {
+      input.disabled = fileDeleteBusy || input.getAttribute('data-unavailable') === 'true';
+      input.checked = fileSelection.has(Number(input.getAttribute('data-file-id')));
+    });
   }
 
   function mergeRequest() {
@@ -307,8 +315,11 @@ export const WORKFLOW_SCRIPT = `
     var revision = mergeRevision;
     var payload = mergeRequest();
     var snapshot = JSON.stringify(payload);
-    if (!preview && snapshot !== verifiedMerge) return;
+    var replacement = verifiedMerge && verifiedMerge.replacement;
+    if (!preview && (!verifiedMerge || snapshot !== verifiedMerge.snapshot)) return;
     payload.preview = preview;
+    payload.overwriteUploads = true;
+    if (!preview) payload.replaceId = replacement ? replacement.id : null;
     mergeBusy = true;
     mergeGenerating = !preview;
     verifiedMerge = null;
@@ -317,11 +328,17 @@ export const WORKFLOW_SCRIPT = `
     api('/api/derived/yaml', { method: 'POST', body: JSON.stringify(payload) }).then(function (result) {
       mergeBusy = false;
       mergeGenerating = false;
+      var current = revision === mergeRevision && snapshot === JSON.stringify(mergeRequest());
       if (!preview && result.ok && result.body.ok) {
+        if (replacement) {
+          fileSelection.delete(replacement.id);
+          yamlSelection.delete(replacement.id);
+          updateFileSelection();
+        }
         loadObjects(); loadUsage(); loadShareFiles();
         if (currentView === 'merges') loadYamlFiles();
       }
-      if (revision !== mergeRevision || snapshot !== JSON.stringify(mergeRequest())) { updateActions(); return; }
+      if (!current) { updateActions(); return; }
       var box = $('mergePreview');
       var body = result.body;
       if (!result.ok || !body.ok) {
@@ -334,13 +351,15 @@ export const WORKFLOW_SCRIPT = `
           box.appendChild(conflicts);
         }
       } else if (preview) {
-        verifiedMerge = snapshot;
+        verifiedMerge = { snapshot: snapshot, replacement: body.replacement || null };
         feedback('mergePreview', t('yaml.ready', { n: body.sources.length, bytes: bytes(body.bytes) }), false);
+        if (body.replacement) box.appendChild(node('p', 'hint', t('yaml.willReplace', { source: body.replacement.hostId + ':' + body.replacement.path })));
         var sources = node('ul', 'source-check');
         body.sources.forEach(function (source) { sources.appendChild(node('li', 'pattern', source)); });
         box.appendChild(sources);
       } else {
         feedback('mergePreview', t('merges.built', { bytes: bytes(body.bytes) }), false);
+        if (replacement) box.appendChild(node('p', 'hint', t('yaml.replaced', { source: replacement.hostId + ':' + replacement.path })));
         var link = node('a', 'ghost small', t('files.download'));
         link.href = '/api/files/download?id=' + body.objectId;
         box.appendChild(link);
@@ -349,13 +368,75 @@ export const WORKFLOW_SCRIPT = `
     });
   }
 
+  async function deleteSelectedFiles() {
+    if (fileDeleteBusy || !fileSelection.size) return;
+    var files = new Map(fileSelection);
+    if (!confirm(t('files.deleteSelectedConfirm', { n: files.size }))) return;
+    fileDeleteBusy = true;
+    updateFileSelection();
+    var status = $('deleteSelectedResult');
+    status.setAttribute('aria-busy', 'true');
+    feedback('deleteSelectedResult', t('files.deleting', { n: 0, total: files.size }), false);
+    var plan = await api('/api/files/delete-plan', { method: 'POST', body: JSON.stringify({ ids: Array.from(files.keys()) }) });
+    if (!plan.ok || !Array.isArray(plan.body.ids) || new Set(plan.body.ids).size !== files.size ||
+        plan.body.ids.length !== files.size || !plan.body.ids.every(function (id) { return files.has(id); })) {
+      fileDeleteBusy = false;
+      status.setAttribute('aria-busy', 'false');
+      updateFileSelection();
+      feedback('deleteSelectedResult', plan.body.error || t('files.deleteFailed'), true);
+      return;
+    }
+    var deleted = [];
+    var failures = [];
+    var selectionChanged = false;
+    for (var id of plan.body.ids) {
+      var response = await api('/api/files/delete', { method: 'POST', body: JSON.stringify({ id: id }) });
+      var file = files.get(id);
+      var label = file.hostId + ':' + file.path;
+      if (response.ok && response.body.ok) {
+        deleted.push(label);
+        fileSelection.delete(id);
+        selectionChanged = yamlSelection.delete(id) || selectionChanged;
+      } else {
+        failures.push(label + ' · ' + (response.body.error || t('files.deleteFailed')));
+        if (response.status === 404) {
+          fileSelection.delete(id);
+          selectionChanged = yamlSelection.delete(id) || selectionChanged;
+        }
+      }
+      feedback('deleteSelectedResult', t('files.deleting', { n: deleted.length + failures.length, total: files.size }), false);
+    }
+    fileDeleteBusy = false;
+    status.setAttribute('aria-busy', 'false');
+    updateFileSelection();
+    if (selectionChanged) resetMergePreview();
+    feedback('deleteSelectedResult', t('files.deleteSummary', { deleted: deleted.length, failed: failures.length }), failures.length > 0);
+    if (failures.length) {
+      var list = node('ul', 'source-check');
+      failures.forEach(function (failure) { list.appendChild(node('li', 'pattern', failure)); });
+      status.appendChild(list);
+    }
+    if (deleted.length) {
+      var details = node('details');
+      details.appendChild(node('summary', 'hint', t('files.deleteDetails')));
+      var successes = node('ul', 'source-check');
+      deleted.forEach(function (label) { successes.appendChild(node('li', 'pattern', label + ' · ' + t('files.deletedOne'))); });
+      details.appendChild(successes);
+      status.appendChild(details);
+    }
+    loadObjects(); loadUsage(); loadDirectLinks(); loadShares(); loadShareFiles();
+    if (currentView === 'merges' && !yamlTemplateBusy) loadYamlFiles();
+  }
+
+  $('deleteSelected').addEventListener('click', deleteSelectedFiles);
   $('clearSelected').addEventListener('click', function () {
+    if (fileDeleteBusy) return;
     fileSelection.clear();
     $('objectlist').querySelectorAll('.file-check').forEach(function (checkbox) { checkbox.checked = false; });
     updateFileSelection();
   });
   $('mergeSelected').addEventListener('click', function () {
-    if (mergeGenerating || yamlTemplateBusy) return;
+    if (fileDeleteBusy || mergeGenerating || yamlTemplateBusy) return;
     yamlSelection = new Map(fileSelection);
     $('yamlSearch').value = '';
     resetMergePreview();
@@ -464,6 +545,16 @@ const copy = {
   'ui.nav.links': ['Download links','下载链接','下載連結','ダウンロードリンク'],
   'ui.nav.merges': ["Merge YAML","合并 YAML","合併 YAML","YAML を結合"],
   'files.combined': ["Combined files","合并结果","合併結果","結合済みファイル"],
+  'files.deletedOne': ["Deleted","已删除","已刪除","削除済み"],
+  'files.deleteDetails': ["File results","各文件结果","各檔案結果","ファイルごとの結果"],
+  'files.deleteSelected': ["Delete selected","删除所选","刪除所選","選択したファイルを削除"],
+  'files.deleteSelectedConfirm': ["Delete {n} selected files from LinkBin? Their download and share links will stop working.","从 LinkBin 删除选中的 {n} 个文件？它们的下载和分享链接将失效。","從 LinkBin 刪除選取的 {n} 個檔案？這些檔案的下載及分享連結將失效。","選択した {n} 件のファイルを LinkBin から削除しますか？ダウンロードと共有のリンクが無効になります。"],
+  'files.deleting': ["Processed {n} of {total} files","已处理 {n}/{total} 个文件","已處理 {n}/{total} 個檔案","{total} 件中 {n} 件を処理しました"],
+  'files.deleteSummary': ["Deleted {deleted}. Failed {failed}.","已删除 {deleted} 个，失败 {failed} 个。","已刪除 {deleted} 個，失敗 {failed} 個。","削除 {deleted} 件、失敗 {failed} 件。"],
+  'files.deleteFailed': ["Could not delete the selected files.","无法删除所选文件。","無法刪除所選檔案。","選択したファイルを削除できませんでした。"],
+  'yaml.replace': ["Overwrite file","覆盖文件","覆蓋檔案","ファイルを上書き"],
+  'yaml.willReplace': ["This merge will replace {source}. Links to the latest file will serve the merged version.","合并结果将覆盖 {source}。指向最新版的直链会下载合并后的文件。","合併結果將覆蓋 {source}。指向最新版的直連會下載合併後的檔案。","結合結果で {source} を上書きします。最新版へのリンクから結合後のファイルをダウンロードできます。"],
+  'yaml.replaced': ["Replaced {source}.","已覆盖 {source}。","已覆蓋 {source}。","{source} を上書きしました。"],
   'files.zip': ["Download ZIP","下载 ZIP","下載 ZIP","ZIP をダウンロード"],
   'files.clearSelection': ["Clear selection","清除选择","清除選取","選択を解除"],
   'files.selectedCount': ["{n} selected (up to 200)","已选 {n} 个（最多 200 个）","已選 {n} 個（最多 200 個）","{n} 件選択（最大 200 件）"],

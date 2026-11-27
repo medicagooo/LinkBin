@@ -56,7 +56,8 @@ export async function storageObjects(db: D1Database, bucket?: R2Bucket): Promise
                 ) THEN 0 WHEN f.object_id IS NOT NULL OR EXISTS (
                     SELECT 1 FROM object_sources os JOIN objects output ON output.id = os.object_id
                     JOIN objects input ON input.id = os.source_object_id
-                    WHERE input.host_id = o.host_id AND input.path = o.path AND output.deleted_at IS NULL AND output.superseded_by IS NULL
+                    WHERE input.host_id = o.host_id AND input.path = o.path AND output.id != o.id
+                    AND output.deleted_at IS NULL AND output.superseded_by IS NULL
                 ) THEN 1 ELSE 0 END AS important,
 			        CASE WHEN o.superseded_by IS NULL THEN 0 ELSE 1 END AS superseded,
 			        CASE WHEN o.deleted_at IS NULL THEN 0 ELSE 1 END AS deleted,

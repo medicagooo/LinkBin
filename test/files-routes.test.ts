@@ -273,3 +273,61 @@ describe('selected file downloads and YAML', () => {
     expect((await env.BUCKET.list({ prefix: 'derived/' })).objects).toHaveLength(0);
   });
 });
+
+describe('Files maintenance', () => {
+  it('orders selected dependents before the current source version and keeps deletion authenticated', async () => {
+    const source = await uploaded('source.yaml', 'values: [one]\n');
+    const other = await uploaded('other.yaml', 'values: [two]\n');
+    const output = await post('/api/derived/yaml', { ids: [source, other], outputName: 'dependent.yaml', preview: false });
+    expect(output.status, await output.clone().text()).toBe(200);
+    const { objectId } = await output.json() as any;
+    const newer = await uploaded('source.yaml', 'values: [newer]\n');
+    expect(newer).toBeGreaterThan(objectId);
+    expect((await post('/api/files/delete-plan', { ids: [newer, objectId] }, false)).status).toBe(401);
+    expect((await post('/api/files/delete', { id: newer })).status).toBe(409);
+    const plan = await post('/api/files/delete-plan', { ids: [newer, objectId] });
+    expect(plan.status, await plan.clone().text()).toBe(200);
+    expect((await plan.json() as any).ids).toEqual([objectId, newer]);
+    expect((await post('/api/files/delete', { id: objectId })).status).toBe(200);
+    expect((await post('/api/files/delete', { id: newer })).status).toBe(200);
+    expect((await call('/api/files/download?id=' + other, { headers: { cookie } })).status).toBe(200);
+  });
+
+  it('overwrites the previewed upload in place and keeps its latest direct link', async () => {
+    const name = 'shared.yaml';
+    const prior = await uploaded(name, 'values: [old]\n');
+    const direct = await link(prior);
+    const other = await uploaded('other.yaml', 'values: [new]\n');
+    const third = await uploaded('third.yaml', 'values: [third]\n');
+    const legacy = await post('/api/derived/yaml', { ids: [other, third], outputName: name, preview: false });
+    expect(legacy.status, await legacy.clone().text()).toBe(200);
+    const oldDerived = (await legacy.json() as any).objectId;
+    const payload = { ids: [prior, other], outputName: name, overwriteUploads: true };
+    const preview = await post('/api/derived/yaml', { ...payload, preview: true });
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    expect((await preview.json() as any).replacement).toEqual({ id: prior, hostId: '@uploads', path: '/' + name });
+    expect((await post('/api/derived/yaml', { ...payload, preview: false, replaceId: oldDerived })).status).toBe(409);
+    expect(await (await call(new URL(direct.url).pathname)).text()).toBe('values: [old]\n');
+    const merged = await post('/api/derived/yaml', { ...payload, preview: false, replaceId: prior });
+    expect(merged.status, await merged.clone().text()).toBe(200);
+    const { objectId } = await merged.json() as any;
+    const active = await env.DB.prepare('SELECT id, host_id FROM objects WHERE path = ? AND deleted_at IS NULL ORDER BY host_id')
+      .bind('/' + name).all();
+    expect(active.results).toEqual([{ id: oldDerived, host_id: '@derived' }, { id: objectId, host_id: '@uploads' }]);
+    expect(parse(await (await call(new URL(direct.url).pathname)).text())).toEqual({ values: ['new', 'old'] });
+    expect((await post('/api/files/delete', { id: objectId })).status).toBe(200);
+  });
+
+  it('refuses an overwrite that would create a dependency loop', async () => {
+    const source = await uploaded('source.yaml', 'values: [one]\n');
+    const other = await uploaded('other.yaml', 'values: [two]\n');
+    const made = await post('/api/derived/yaml', { ids: [source, other], outputName: 'dependent.yaml', preview: false });
+    expect(made.status).toBe(200);
+    const { objectId } = await made.json() as any;
+    const preview = await post('/api/derived/yaml', {
+      ids: [objectId, other], outputName: 'source.yaml', overwriteUploads: true, preview: true,
+    });
+    expect(preview.status).toBe(409);
+    expect((await preview.json() as any).error).toMatch(/depends on this upload/);
+  });
+});

@@ -2168,6 +2168,8 @@ if (path === '/api/status' && method === 'GET') {
 					throw new HttpError(400, 'Enter a filename ending in .yaml or .yml');
 				}
 				const preview = body.preview;
+				const overwriteUploads = 'overwriteUploads' in body && body.overwriteUploads === true;
+				const replaceId = 'replaceId' in body ? body.replaceId : undefined;
 				const execute = async () => {
 					const files = await selectedLiveFiles(env.DB, ids);
 					const objects: StoredObject[] = files.map(row => ({
@@ -2177,11 +2179,35 @@ if (path === '/api/status' && method === 'GET') {
 					if (objects.some(object => !/\.ya?ml$/i.test(object.path))) {
 						throw new HttpError(400, 'Select only .yaml or .yml files');
 					}
-					if (objects.some(object => object.hostId === derivedHostId() && object.path === '/' + outputName)) {
-						throw new HttpError(409, 'Use a different output name from the selected combined file');
+					const path = '/' + outputName;
+					const replacement = await env.DB.prepare(
+						"SELECT id, host_id AS hostId, path FROM objects WHERE path = ? AND deleted_at IS NULL AND superseded_by IS NULL " +
+						"AND (host_id = '@derived' OR (? = 1 AND host_id = '@uploads')) ORDER BY CASE host_id WHEN '@uploads' THEN 0 ELSE 1 END, id DESC LIMIT 1",
+					).bind(path, overwriteUploads ? 1 : 0).first<{ id: number; hostId: string; path: string }>();
+					const target = replacement?.hostId ?? derivedHostId();
+					if (!preview && overwriteUploads && replaceId !== (replacement?.id ?? null)) {
+						throw new HttpError(409, 'The output target changed. Preview the merge again.');
 					}
-					const rule = await env.DB.prepare('SELECT id FROM derived_rules WHERE output_name = ?').bind(outputName).first();
-					if (rule) throw new HttpError(409, 'This name belongs to an existing merge rule. Choose another filename.');
+					if (target === derivedHostId()) {
+						if (objects.some(object => object.hostId === target && object.path === path)) {
+							throw new HttpError(409, 'Use a different name from the selected combined file');
+						}
+						const rule = await env.DB.prepare('SELECT id FROM derived_rules WHERE output_name = ?').bind(outputName).first();
+						if (rule) throw new HttpError(409, 'This name belongs to an existing merge rule. Choose another filename.');
+					} else if (replacement) {
+						const otherIds = ids.filter(id => id !== replacement.id);
+						const cycle = await env.DB.prepare(
+							'WITH RECURSIVE descendants(host_id, path) AS (VALUES (?, ?) UNION ' +
+							'SELECT output.host_id, output.path FROM descendants d ' +
+							'JOIN objects input ON input.host_id = d.host_id AND input.path = d.path ' +
+							'JOIN object_sources provenance ON provenance.source_object_id = input.id ' +
+							'JOIN objects output ON output.id = provenance.object_id ' +
+							'WHERE output.deleted_at IS NULL AND output.superseded_by IS NULL) ' +
+							'SELECT 1 FROM descendants d JOIN objects o ON o.host_id = d.host_id AND o.path = d.path ' +
+							'WHERE o.id IN (SELECT value FROM json_each(?)) LIMIT 1',
+						).bind(target, path, JSON.stringify(otherIds)).first();
+						if (cycle) throw new HttpError(409, 'A selected file depends on this upload. Choose a different output filename.');
+					}
 					const read = await readMergeContents(env, objects);
 					if (read.problem) throw new HttpError(409, read.problem);
 					const sources = objects.map(object => object.hostId + ':' + object.path);
@@ -2191,12 +2217,12 @@ if (path === '/api/status' && method === 'GET') {
 					if (merged.content === undefined) {
 						return json({ ok: false, error: 'Resolve the YAML conflicts before merging', conflicts: merged.conflicts }, 409);
 					}
-					if (preview) return json({ ok: true, sources, bytes: new TextEncoder().encode(merged.content).byteLength });
+					if (preview) return json({ ok: true, sources, replacement: replacement ?? null, bytes: new TextEncoder().encode(merged.content).byteLength });
 					const signature = await sha256Hex(new TextEncoder().encode(JSON.stringify(['selected-yaml-v1', outputName,
 						objects.map(source => [source.hostId, source.path, source.contentHash])])));
 					return json({ ok: true, ...await storeDerivedObject(env, outputName, {
 						content: merged.content, signature, notes: [],
-					}, objects, null) });
+					}, objects, null, target) });
 				};
 				return preview ? await execute() : await withStorageWriter(env, execute);
 			}
@@ -2411,13 +2437,13 @@ async function storeDerivedObject(
 	outcome: Pick<DerivedRunOutcome, 'content' | 'signature' | 'notes'>,
 	sources: StoredObject[],
 	ruleId: string | null,
+	hostId = derivedHostId(),
 ): Promise<Record<string, unknown>> {
 	const content = outcome.content ?? '';
 	const bytes = new TextEncoder().encode(content);
 	const hash = await sha256Hex(bytes);
 
 	const now = nowIso();
-	const hostId = derivedHostId();
 	const objectKey = `derived/${crypto.randomUUID()}/${outputName}`;
 	const path = `/${outputName}`;
 
@@ -2428,7 +2454,7 @@ async function storeDerivedObject(
     const objectId = await publishVersion(env, { hostId, path, key: objectKey, bytes: bytes.byteLength, hash, mtime: null }, async id => {
         if (ruleId) await env.DB.prepare('INSERT INTO derived_objects (object_id, rule_id, rule_signature, built_at) VALUES (?, ?, ?, ?)')
             .bind(id, ruleId, outcome.signature, now).run();
-        await env.DB.prepare('INSERT OR REPLACE INTO object_flags (object_id, important, created_at) VALUES (?, 1, ?)').bind(id, now).run();
+        if (hostId === derivedHostId()) await env.DB.prepare('INSERT OR REPLACE INTO object_flags (object_id, important, created_at) VALUES (?, 1, ?)').bind(id, now).run();
         for (const source of sources) await env.DB.prepare('INSERT INTO object_sources (object_id, source_object_id, source_hash) VALUES (?, ?, ?)')
             .bind(id, source.id, source.contentHash).run();
     });
