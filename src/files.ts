@@ -62,24 +62,31 @@ function archiveName(segment: string): string {
 
 async function downloadZip(env: FileEnv, ids: number[]): Promise<Response> {
   const rows = await selectedLiveFiles(env.DB, ids);
-  const used = new Set<string>();
-  const entries = [];
-  for (const row of rows) {
-    const object = await env.BUCKET.head(row.object_key);
+  const directories = new Map<string, string>();
+  const usedDirectories = new Set<string>();
+  const usedNames = new Set<string>();
+  const heads = await Promise.all(rows.map(row => env.BUCKET.head(row.object_key)));
+  const entries = rows.map((row, index) => {
+    const object = heads[index];
     if (!object) throw new FileProblem(410, 'Stored file is missing: ' + row.host_id + ':' + row.path);
-    const directory = archiveName(row.host_id);
+    let directory = directories.get(row.host_id);
+    if (!directory) {
+      const base = archiveName(row.host_id);
+      directory = base;
+      for (let suffix = 2; usedDirectories.has(directory.toLowerCase()); suffix++) directory = base + '~' + suffix;
+      directories.set(row.host_id, directory);
+      usedDirectories.add(directory.toLowerCase());
+    }
     const base = archiveName(row.path.split('/').pop() || 'download');
     let name = directory + '/' + base;
-    while (used.has(name.toLowerCase())) {
-      name = directory + '/' + row.id + '-' + name.slice(directory.length + 1);
-    }
-    used.add(name.toLowerCase());
-    entries.push({ name, size: object.size, open: async () => {
+    for (let suffix = 2; usedNames.has(name.toLowerCase()); suffix++) name = directory + '/' + suffix + '-' + base;
+    usedNames.add(name.toLowerCase());
+    return { name, size: object.size, open: async () => {
       const current = await env.BUCKET.get(row.object_key);
       if (!current) throw new Error('A ZIP source disappeared during download');
       return current.body;
-    } });
-  }
+    } };
+  });
   return new Response(zipStream(entries), { headers: {
     'content-type': 'application/zip',
     'content-disposition': 'attachment; filename="linkbin-files.zip"',

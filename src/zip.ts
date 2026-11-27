@@ -39,7 +39,7 @@ async function* zipChunks(entries: ZipEntry[]) {
         if (done) break;
         length += value.byteLength;
         if (length > entry.size) throw new Error('A ZIP source changed while it was being downloaded');
-        for (const byte of value) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
+        for (let i = 0; i < value.length; i++) crc = (crc >>> 8) ^ crcTable[(crc ^ value[i]) & 255];
         yield value;
       }
       complete = true;

@@ -11,45 +11,26 @@ function mapping(value: unknown): value is Mapping {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** Selected-file preview and publish share this merge. Reports identify fields and sources without showing values. */
+/** Preview and publish share this merge. Conflict reports show field names and sources. */
 export function mergeSelectedYaml(inputs: YamlInput[]): { content?: string; conflicts: YamlConflict[] } {
-  const reported = new Map<string, YamlConflict>();
-  const owners = new Map<string, string>();
-  const documents: Array<{ source: string; data: Mapping }> = [];
+  const conflicts: YamlConflict[] = [];
+  const fieldSources = new Map<string, Set<string>>();
+  const problems = new Map<string, string>();
+  const result: Mapping = Object.create(null);
 
-  function report(field: string, sources: string[], problem: string) {
-    const key = JSON.stringify([field, problem]);
-    const existing = reported.get(key);
-    if (existing) existing.sources = [...new Set([...existing.sources, ...sources])];
-    else reported.set(key, { field, sources: [...new Set(sources)], problem });
-  }
-
-  for (const { source, content } of inputs) {
-    try {
-      const document = parseDocument(content, { stringKeys: true });
-      const issue = document.errors[0] ?? document.warnings[0];
-      if (issue) {
-        report('$', [source], 'Invalid or unsupported YAML (' + issue.code + ')');
-        continue;
-      }
-      const data: unknown = document.toJS({ maxAliasCount: 100 });
-      if (!mapping(data)) {
-        report('$', [source], 'Expected one YAML mapping');
-        continue;
-      }
-      canonicalForm(data);
-      documents.push({ source, data });
-    } catch {
-      report('$', [source], 'YAML contains an unsupported or recursive value');
-    }
+  function observe(field: string, source: string) {
+    const sources = fieldSources.get(field) ?? new Set<string>();
+    sources.add(source);
+    fieldSources.set(field, sources);
   }
 
   function mergeMap(target: Mapping, incoming: Mapping, keys: string[], source: string) {
     for (const [key, value] of Object.entries(incoming)) {
       const path = [...keys, key];
-      const field = path.map(key => '[' + JSON.stringify(key) + ']').join('');
+      const field = path.slice(1).map(key => '[' + JSON.stringify(key) + ']').join('') || '$';
       const previous = target[key];
       const hasKey = Object.hasOwn(target, key);
+      observe(field, source);
       if (mapping(value) && (!hasKey || mapping(previous))) {
         const child = hasKey ? previous as Mapping : Object.create(null) as Mapping;
         if (!hasKey) target[key] = child;
@@ -60,31 +41,49 @@ export function mergeSelectedYaml(inputs: YamlInput[]): { content?: string; conf
         const seen = new Set(items.map(canonicalForm));
         for (const item of value) {
           const fingerprint = canonicalForm(item);
-          if (seen.has(fingerprint)) continue;
           if (mapping(item) && typeof item.name === 'string') {
             const entry = field + '[name=' + JSON.stringify(item.name) + ']';
-            const previousSource = owners.get(entry);
-            if (previousSource) {
-              report(entry, [previousSource, source], 'Same name, different contents');
+            const duplicateName = fieldSources.has(entry);
+            observe(entry, source);
+            if (duplicateName && !seen.has(fingerprint)) {
+              problems.set(entry, 'Same name, different contents');
               continue;
             }
-            owners.set(entry, source);
           }
-          seen.add(fingerprint);
-          items.push(item);
+          if (!seen.has(fingerprint)) {
+            seen.add(fingerprint);
+            items.push(item);
+          }
         }
       } else if (!hasKey) {
         target[key] = value;
       } else if (canonicalForm(previous) !== canonicalForm(value)) {
-        report(field, [owners.get(field)!, source], 'Incompatible field values');
+        problems.set(field, 'Incompatible field values');
       }
-      if (!hasKey) owners.set(field, source);
     }
   }
 
-  const result: Mapping = Object.create(null);
-  for (const { source, data } of documents) mergeMap(result, data, [], source);
-  const conflicts = [...reported.values()];
+  for (const { source, content } of inputs) {
+    let data: unknown;
+    try {
+      const document = parseDocument(content, { stringKeys: true, intAsBigInt: true });
+      const issue = document.errors[0] ?? document.warnings[0];
+      if (issue || document.contents === null) {
+        conflicts.push({ field: '$', sources: [source], problem: issue ? 'Invalid or unsupported YAML (' + issue.code + ')' : 'Empty YAML document' });
+        continue;
+      }
+      data = document.toJS({ maxAliasCount: 100 });
+      canonicalForm(data);
+    } catch {
+      conflicts.push({ field: '$', sources: [source], problem: 'YAML contains an unsupported or recursive value' });
+      continue;
+    }
+    mergeMap(result, { root: data }, [], source);
+  }
+
+  for (const [field, problem] of problems) {
+    conflicts.push({ field, problem, sources: [...fieldSources.get(field)!] });
+  }
   if (conflicts.length) return { conflicts };
-  return { content: stringify(result, { aliasDuplicateObjects: false, lineWidth: 0 }), conflicts };
+  return { content: stringify(result.root, { aliasDuplicateObjects: false, lineWidth: 0 }), conflicts };
 }

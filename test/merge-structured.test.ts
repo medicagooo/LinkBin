@@ -1,3 +1,4 @@
+import { mergeSelectedYaml } from '../src/selected-yaml';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { mergeText, type MergeRule, type MergeSource } from '../src/merge';
@@ -232,4 +233,30 @@ describe('the preview for a structured merge', () => {
 		expect(result.sourceBytes).toBeGreaterThan(0);
 		expect(result.bytes).toBeGreaterThan(0);
 	});
+});
+
+describe('selected YAML structure', () => {
+  it('preserves exact integers in root sequences and detects differing integers', () => {
+    const merged = mergeSelectedYaml([
+      { source: 'a', content: '[9007199254740992, one]' },
+      { source: 'b', content: '[9007199254740993, one]' },
+    ]);
+    expect(merged.content?.match(/900719925474099[23]/g)).toEqual(['9007199254740992', '9007199254740993']);
+    const conflict = mergeSelectedYaml([
+      { source: 'a', content: 'value: 9007199254740992' },
+      { source: 'b', content: 'value: 9007199254740993' },
+    ]);
+    expect(conflict.content).toBeUndefined();
+    expect(conflict.conflicts[0].sources).toEqual(['a', 'b']);
+  });
+  it('lists every source declaring a conflicting named entry, including exact duplicates', () => {
+    const result = mergeSelectedYaml([
+      { source: 'a', content: '- {name: group, members: [one]}' },
+      { source: 'b', content: '- {name: group, members: [one]}' },
+      { source: 'c', content: '- {name: group, members: [two]}' },
+      { source: 'd', content: '- {name: group, members: [one]}' },
+    ]);
+    expect(result.content).toBeUndefined();
+    expect(result.conflicts).toEqual([{ field: '$[name="group"]', problem: 'Same name, different contents', sources: ['a', 'b', 'c', 'd'] }]);
+  });
 });

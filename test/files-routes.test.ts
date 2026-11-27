@@ -200,7 +200,13 @@ describe('selected file downloads and YAML', () => {
   it('returns a streamed ZIP with same-name files in different host directories', async () => {
     const first = await uploaded('clmi.yaml', 'first');
     const second = await uploaded('other.yaml', 'second');
-    await env.DB.prepare("UPDATE objects SET host_id = '@derived', path = '/clmi.yaml' WHERE id = ?").bind(second).run();
+    const at = new Date().toISOString();
+    for (const id of ['con', '_con']) {
+      await env.DB.prepare('INSERT INTO hosts (id,label,address,port,username,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)')
+        .bind(id, id, 'test.invalid', 22, 'test', 1, at, at).run();
+    }
+    await env.DB.prepare("UPDATE objects SET host_id = '_con' WHERE id = ?").bind(first).run();
+    await env.DB.prepare("UPDATE objects SET host_id = 'con', path = '/clmi.yaml' WHERE id = ?").bind(second).run();
     const url = '/api/files/download-zip?ids=' + first + ',' + second;
     expect((await call(url)).status).toBe(401);
     const response = await call(url, { headers: { cookie } });
@@ -223,7 +229,7 @@ describe('selected file downloads and YAML', () => {
       contents[decoder.decode(zip.slice(position + 46, position + 46 + nameLength))] = decoder.decode(zip.slice(start, start + size));
       position += 46 + nameLength;
     }
-    expect(contents).toEqual({ '@uploads/clmi.yaml': 'first', '@derived/clmi.yaml': 'second' });
+    expect(contents).toEqual({ '_con/clmi.yaml': 'first', '_con~2/clmi.yaml': 'second' });
     expect((await call(url + ',999999', { headers: { cookie } })).status).toBe(409);
   });
 
@@ -233,6 +239,8 @@ describe('selected file downloads and YAML', () => {
     await uploaded('unused.txt');
     const listed = await (await call('/api/objects?yaml=1', { headers: { cookie } })).json() as any;
     expect(listed.total).toBe(2);
+    const exact = await (await call('/api/objects?yaml=1&path=%2Fa.yaml', { headers: { cookie } })).json() as any;
+    expect(exact.objects.map((object: any) => object.id)).toEqual([first]);
     const payload = { ids: [second, first], outputName: 'joined.yaml' };
     expect((await post('/api/derived/yaml', { ...payload, preview: true }, false)).status).toBe(401);
     const preview = await post('/api/derived/yaml', { ...payload, preview: true });

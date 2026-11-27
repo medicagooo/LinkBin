@@ -2157,7 +2157,7 @@ if (path === '/api/status' && method === 'GET') {
 			}
 
 			if (path === '/api/derived/yaml' && method === 'POST') {
-				const body: unknown = await request.json();
+				const body: unknown = await request.json().catch(() => null);
 				if (!body || typeof body !== 'object' || !('ids' in body) || !('outputName' in body) ||
 					!('preview' in body) || typeof body.preview !== 'boolean') {
 					throw new HttpError(400, 'Select YAML files and specify the output filename and action');

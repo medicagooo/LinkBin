@@ -257,6 +257,7 @@ export function renderIndexPage(locale: Locale = 'en'): string {
         <div class="actions">
           <button type="button" class="ghost small" id="yamlTemplate" data-i18n="yaml.template">Use clmi.yaml template</button>
           <span class="hint" id="yamlSelectedCount" role="status"></span>
+          <button type="button" class="ghost small" id="clearYamlSelection" disabled data-i18n="files.clearSelection">Clear selection</button>
         </div>
         <div id="yamlChoices"></div>
         <div class="actions">
@@ -1034,7 +1035,7 @@ export function renderIndexPage(locale: Locale = 'en'): string {
       // modification time the machine did not report, must say nothing — "1970" and "just now" are both
       // inventions, and the second is the more dangerous because it looks current.
       var stored = agoIso(o.createdAt);
-      if (stored) li.appendChild(node('span', 'hint file-meta', t('browse.storedAgo', { v: stored })));
+      if (stored) li.appendChild(node('span', 'hint file-meta', t('browse.storedAgo').replace('{v}', stored)));
       var seen = agoMachineSeconds(o.mtime);
       if (seen) li.appendChild(chip(t('browse.seenAgo').replace('{v}', seen), 'quiet'));
 

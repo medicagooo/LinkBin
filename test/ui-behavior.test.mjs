@@ -181,6 +181,49 @@ test('the clmi.yaml template selects the current eight files and blocks submissi
   assert.equal(p.calls.filter(c => c.path === '/api/derived/yaml').length, 1);
 });
 
+test('loading a template immediately invalidates the previous preview', async () => {
+  const another = { ...file, id: 2, hostId: 'other' };
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const p = await page({
+    '/api/objects': path => path.includes('path=%2Fetc%2Fs-box%2Fclmi.yaml') ? waiting : { objects: [file, another], total: 2 },
+    '/api/derived/yaml': { ok: true, sources: ['demo', 'other'], bytes: 42 },
+  });
+  for (const checkbox of p.get('objectlist').querySelectorAll('.file-check')) {
+    checkbox.checked = true;
+    await checkbox.dispatch('change');
+  }
+  await p.click('mergeSelected');
+  await p.click('previewMerge');
+  assert.equal(p.get('buildMerge').disabled, false);
+  const loading = p.click('yamlTemplate');
+  await p.flush();
+  assert.equal(p.get('buildMerge').disabled, true);
+  await p.click('buildMerge');
+  assert.equal(p.calls.filter(c => c.path === '/api/derived/yaml').length, 1);
+  release({ objects: [], total: 0 });
+  await loading;
+  assert.equal(p.get('buildMerge').disabled, true);
+});
+
+test('changing the YAML search removes its old pagination before the new results arrive', async () => {
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const p = await page({
+    '/api/objects': path => path.includes('q=new') ? waiting : { objects: [file], total: 2 },
+  });
+  await p.document.querySelector('[data-view-button="merges"]').dispatch('click');
+  await p.flush();
+  assert.ok(p.get('yamlChoices').querySelector('.yaml-more'));
+  p.get('yamlSearch').value = 'new';
+  await p.get('yamlSearch').dispatch('input');
+  assert.equal(p.get('yamlChoices').querySelector('.yaml-more'), null);
+  release({ objects: [{ ...file, id: 4, path: '/new.yaml' }], total: 1 });
+  await p.flush();
+  assert.match(p.get('yamlChoices').textContent, /new\.yaml/);
+  assert.doesNotMatch(p.get('yamlChoices').textContent, /configs\/a\.yaml/);
+});
+
 test('manual collection recovery replaces the host row and its stale warning', async () => {
   let recovered = false;
   const p = await page({

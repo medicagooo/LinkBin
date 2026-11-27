@@ -21,6 +21,8 @@ export const WORKFLOW_SCRIPT = `
   var yamlOffset = 0;
   var mergeBusy = false;
   var mergeGenerating = false;
+  var yamlTemplateBusy = false;
+  var mergeRevision = 0;
 
   function selectView(view) {
     currentView = view;
@@ -29,7 +31,7 @@ export const WORKFLOW_SCRIPT = `
       panel.hidden = panel.getAttribute('data-panel') !== view;
     });
     $('hostform').hidden = view !== 'hosts' || !hostFormOpen;
-    if (view === 'merges' && authMode === 'in') loadYamlFiles();
+    if (view === 'merges' && authMode === 'in' && !yamlTemplateBusy) loadYamlFiles();
     document.querySelectorAll('[data-view-button]').forEach(function (button) {
       var active = button.getAttribute('data-view-button') === view;
       button.setAttribute('aria-pressed', String(active));
@@ -97,13 +99,15 @@ export const WORKFLOW_SCRIPT = `
     $('s-object').disabled = shareBusy || !shareFiles.length;
     var request = mergeRequest();
     var ready = request.ids.length >= 2 && /\\.ya?ml$/i.test(request.outputName);
-    $('previewMerge').disabled = !ready || mergeBusy;
-    $('buildMerge').disabled = !ready || mergeBusy || JSON.stringify(request) !== verifiedMerge;
-    $('yamlTemplate').disabled = mergeGenerating;
-    $('yamlSearch').disabled = mergeGenerating;
-    $('m-name').disabled = mergeGenerating;
+    var editingDisabled = mergeGenerating || yamlTemplateBusy;
+    $('previewMerge').disabled = !ready || mergeBusy || editingDisabled;
+    $('buildMerge').disabled = !ready || mergeBusy || editingDisabled || JSON.stringify(request) !== verifiedMerge;
+    $('yamlTemplate').disabled = editingDisabled;
+    $('clearYamlSelection').disabled = editingDisabled || !request.ids.length;
+    $('yamlSearch').disabled = editingDisabled;
+    $('m-name').disabled = editingDisabled;
     $('yamlChoices').querySelectorAll('.file-check').forEach(function (input) {
-      input.disabled = mergeGenerating || input.getAttribute('data-unavailable') === 'true';
+      input.disabled = editingDisabled || input.getAttribute('data-unavailable') === 'true';
     });
     $('yamlSelectedCount').textContent = t('yaml.selectedCount', { n: request.ids.length });
     $('collectHint').textContent = !hostsLoaded ? t('ui.loading') : hostCache.some(function (h) { return !!h.enabled; }) ? '' : t('ui.needHost');
@@ -240,6 +244,7 @@ export const WORKFLOW_SCRIPT = `
   }
 
   function resetMergePreview() {
+    mergeRevision++;
     verifiedMerge = null;
     clear($('mergePreview'));
     updateActions();
@@ -247,7 +252,12 @@ export const WORKFLOW_SCRIPT = `
 
   function loadYamlFiles(append, template) {
     var section = $('yamlChoices');
-    var offset = append ? yamlOffset : 0;
+    if (!append) {
+      var currentPager = section.querySelector('.yaml-more');
+      if (currentPager) currentPager.remove();
+      yamlOffset = 0;
+    }
+    var offset = yamlOffset;
     var query = '/api/objects?yaml=1&verify=1&limit=50&offset=' + offset + (template ? '&path=%2Fetc%2Fs-box%2Fclmi.yaml' : '&q=' + encodeURIComponent($('yamlSearch').value));
     return loadSection('yamlChoices', query, function (body) {
       var rows = body.objects || [];
@@ -289,11 +299,12 @@ export const WORKFLOW_SCRIPT = `
         section.appendChild(more);
       }
       updateActions();
-    }, function () { loadYamlFiles(append, template); }, append);
+    }, function () { if (template) useYamlTemplate(); else loadYamlFiles(append); }, append);
   }
 
   function submitYaml(preview) {
-    if (mergeBusy) return;
+    if (mergeBusy || yamlTemplateBusy) return;
+    var revision = mergeRevision;
     var payload = mergeRequest();
     var snapshot = JSON.stringify(payload);
     if (!preview && snapshot !== verifiedMerge) return;
@@ -310,7 +321,7 @@ export const WORKFLOW_SCRIPT = `
         loadObjects(); loadUsage(); loadShareFiles();
         if (currentView === 'merges') loadYamlFiles();
       }
-      if (snapshot !== JSON.stringify(mergeRequest())) { updateActions(); return; }
+      if (revision !== mergeRevision || snapshot !== JSON.stringify(mergeRequest())) { updateActions(); return; }
       var box = $('mergePreview');
       var body = result.body;
       if (!result.ok || !body.ok) {
@@ -344,15 +355,28 @@ export const WORKFLOW_SCRIPT = `
     updateFileSelection();
   });
   $('mergeSelected').addEventListener('click', function () {
-    if (mergeGenerating) return;
+    if (mergeGenerating || yamlTemplateBusy) return;
     yamlSelection = new Map(fileSelection);
     $('yamlSearch').value = '';
     resetMergePreview();
     selectView('merges');
   });
-  $('yamlTemplate').addEventListener('click', function () {
+  function useYamlTemplate() {
+    if (mergeGenerating || yamlTemplateBusy) return;
+    yamlTemplateBusy = true;
     $('yamlSearch').value = 'clmi.yaml';
-    loadYamlFiles(false, true);
+    resetMergePreview();
+    return loadYamlFiles(false, true).finally(function () {
+      yamlTemplateBusy = false;
+      updateActions();
+    });
+  }
+  $('yamlTemplate').addEventListener('click', useYamlTemplate);
+  $('clearYamlSelection').addEventListener('click', function () {
+    if (mergeGenerating || yamlTemplateBusy) return;
+    yamlSelection.clear();
+    $('yamlChoices').querySelectorAll('.file-check').forEach(function (checkbox) { checkbox.checked = false; });
+    resetMergePreview();
   });
   $('yamlSearch').addEventListener('input', function () { loadYamlFiles(); });
   $('m-name').addEventListener('input', resetMergePreview);

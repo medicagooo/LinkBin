@@ -149,10 +149,10 @@ function conditions(filter: BrowseFilter): { clauses: string[]; params: unknown[
 	// download that cannot happen would be worse than omitting them.
 	clauses.push('deleted_at IS NULL');
 	if (!filter.includeSuperseded) clauses.push('superseded_by IS NULL');
-	if (filter.yamlOnly) clauses.push("(lower(substr(o.path, -5)) = '.yaml' OR lower(substr(o.path, -4)) = '.yml')");
+	if (filter.yamlOnly) clauses.push("(lower(substr(path, -5)) = '.yaml' OR lower(substr(path, -4)) = '.yml')");
 
 	if (filter.exactPath) {
-		clauses.push('o.path = ?');
+		clauses.push('path = ?');
 		params.push(filter.exactPath);
 	}
 
