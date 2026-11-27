@@ -1,0 +1,26 @@
+{
+  "purpose": "Latest collection result per host, host cards, ZIP file downloads, and selected YAML merging",
+  "requirements": [
+    "Display the latest collection result per host and clear recovered alerts",
+    "Place host cards four per desktop row above source rules",
+    "Remove Copy path and importance actions, keep other per-file actions and add a ZIP with host directories",
+    "Verify the eight live clmi.yaml samples and merge selected YAML by structure, refusing conflicts with details",
+    "Review, repair bugs, verify and publish to origin/main"
+  ],
+  "constraints": [
+    "Preserve stored data, existing API clients and local-only main changes",
+    "No direct production mutations or manual deployment"
+  ],
+  "acceptance": [
+    "Latest results and recovery tests",
+    "Responsive host and file layouts",
+    "Authenticated ZIP with same-name files from different hosts",
+    "Verified sample shape, structured conflict output and no publication on conflict"
+  ],
+  "status": "active",
+  "integration": "unmerged",
+  "evidence": [
+    "Eight current live object downloads match the object index SHA-256 values"
+  ],
+  "next": "Create the predeclared worktree and implement the confirmed scope"
+}

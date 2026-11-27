@@ -73,6 +73,15 @@
       "status": "active",
       "integration": "unmerged",
       "branch": "1010-webdav-smb"
+    },
+    {
+      "task": "1127-files-yaml",
+      "state": ".branch-records/1127-files-yaml/state.json",
+      "events": ".branch-records/1127-files-yaml/events.jsonl",
+      "purpose": "Latest collection result per host, host cards, ZIP file downloads, and selected YAML merging",
+      "status": "active",
+      "integration": "unmerged",
+      "branch": "1127-files-yaml"
     }
   ],
   "active": [
@@ -81,7 +90,8 @@
     "1008-r2-file-manager",
     "1008-ui-layout-repair",
     "1010-file-actions-scripts",
-    "1010-webdav-smb"
+    "1010-webdav-smb",
+    "1127-files-yaml"
   ],
   "pending": [
     "vps-file-hub-e038: push main to origin to deploy the UI authentication fix (predeclared; awaiting execution)",
@@ -92,7 +102,8 @@
     "1008-ui-layout-repair-e005: integrate reviewed UI into main preserving original ledger delta (predeclared)",
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
-    "1010-webdav-smb-e008: push main non-force (predeclared)"
+    "1010-webdav-smb-e008: push main non-force (predeclared)",
+    "1127-files-yaml-e002"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",
