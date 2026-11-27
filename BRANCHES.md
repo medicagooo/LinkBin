@@ -88,8 +88,8 @@
       "state": ".branch-records/1127-file-maintenance/state.json",
       "events": ".branch-records/1127-file-maintenance/events.jsonl",
       "purpose": "Align Files rows and toolbar, delete selected files and overwrite same-name uploads from YAML merge",
-      "status": "active",
-      "integration": "unmerged",
+      "status": "complete",
+      "integration": "verified",
       "branch": "1127-file-maintenance"
     },
     {
@@ -109,7 +109,6 @@
     "1008-ui-layout-repair",
     "1010-file-actions-scripts",
     "1010-webdav-smb",
-    "1127-file-maintenance",
     "1127-mihomo-merge"
   ],
   "pending": [
@@ -121,9 +120,7 @@
     "1008-ui-layout-repair-e005: integrate reviewed UI into main preserving original ledger delta (predeclared)",
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
-    "1010-webdav-smb-e008: push main non-force (predeclared)",
-    "1127-file-maintenance-e003",
-    "1127-mihomo-merge-e002"
+    "1010-webdav-smb-e008: push main non-force (predeclared)"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",
@@ -439,17 +436,35 @@
       "request": "1127-file-maintenance-e001",
       "requirement_date": "2026-11-28",
       "implementation_date": "2026-11-28",
-      "deployment_date": null,
+      "deployment_date": "2026-11-28",
       "before": "The ZIP link used link styling and the source column shifted with row metadata. Deletion was one file at a time. Merge YAML only published in the combined-file namespace.",
       "after": "Files uses aligned source cells and shared toolbar controls. Batch deletion confirms selected versions, processes dependent outputs first and reports each outcome. A same-name upload selected as the merge target in preview is overwritten in its original namespace.",
       "rules": "The exact replacement is checked under the writer lease. Merge dependency loops are refused. Existing latest-version links follow replacement. Retryable partial deletions stay selected.",
-      "status": "implemented, reviewed and verified offline; main publication predeclared",
+      "status": "integrated into origin/main and verified on the live site",
       "evidence": [
         ".scratch/1127-file-maintenance/spec.md",
         "docs/ui-workflows.md",
         "6d8754b",
         "28fde8d",
         "1127-file-maintenance-e003"
+      ],
+      "main_integration_date": "2026-11-28"
+    },
+    {
+      "id": "C-017",
+      "domain": "selected YAML / Mihomo",
+      "request": "1127-mihomo-merge-e001",
+      "requirement_date": "2026-11-28",
+      "implementation_date": "2026-11-28",
+      "deployment_date": null,
+      "before": "Selected YAML stopped on the eight Mihomo samples because their three same-name groups had different member lists. It could also emit a configuration that Mihomo rejected for a shared proxy and group name.",
+      "after": "For recognized profiles, selected merges combine explicit members of groups with matching options. They reject naming, fallback and static reference conflicts, and put the single fallback after specific rules. A real eight-file output passed the Mihomo parser.",
+      "rules": "Ordinary YAML still uses strict named-entry comparison. Source credentials remain in local samples and the verified local YAML. The code is verified locally.",
+      "status": "implemented and verified locally",
+      "evidence": [
+        "src/selected-yaml.ts",
+        "test/merge-structured.test.ts",
+        "docs/research/2026-10-08-yaml-policy-references.md"
       ]
     }
   ],

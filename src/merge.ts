@@ -460,13 +460,15 @@ function mergeRoutingRules(rules: unknown[], notes: string[]): unknown[] {
 }
 
 /** Refuse unresolved/ambiguous references rather than publishing syntactically valid broken YAML. */
-function proxyReferenceProblem(document: Record<string, unknown>): string | null {
-	const names = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'GLOBAL', 'COMPATIBLE']);
+export function proxyReferenceProblem(document: Record<string, unknown>, allowExplicitGlobal = false): string | null {
+	const names = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'COMPATIBLE']);
+	if (!allowExplicitGlobal) names.add('GLOBAL');
 	for (const key of ['proxies', 'proxy-groups']) for (const entry of Array.isArray(document[key]) ? document[key] as Record<string, unknown>[] : []) {
 		if (!entry || typeof entry.name !== 'string') continue;
-		if (names.has(entry.name)) return `duplicate or reserved proxy name ${entry.name}`;
+		if (names.has(entry.name) || (entry.name === 'GLOBAL' && key === 'proxies')) return `duplicate or reserved proxy name ${entry.name}`;
 		names.add(entry.name);
 	}
+	names.add('GLOBAL');
 	for (const group of Array.isArray(document['proxy-groups']) ? document['proxy-groups'] as Record<string, unknown>[] : []) {
 		for (const reference of Array.isArray(group?.proxies) ? group.proxies : []) if (typeof reference === 'string' && !names.has(reference)) return `proxy group ${group.name} references missing name ${reference}`;
 	}

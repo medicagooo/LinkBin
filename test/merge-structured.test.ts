@@ -260,3 +260,66 @@ describe('selected YAML structure', () => {
     expect(result.conflicts).toEqual([{ field: '$[name="group"]', problem: 'Same name, different contents', sources: ['a', 'b', 'c', 'd'] }]);
   });
 });
+
+describe('selected Mihomo profiles', () => {
+  const profile = (name: string, groups: { name: string; type: string; proxies: string[] }[], rules: string[]) => ({
+    source: name,
+    content: JSON.stringify({
+      proxies: [{ name, type: 'http', server: 'example.invalid', port: 3128 }],
+      'proxy-groups': groups,
+      rules,
+    }),
+  });
+
+  it('merges matching group members and keeps MATCH after all specific rules', () => {
+    const result = mergeSelectedYaml([
+      profile('one', [{ name: 'GLOBAL', type: 'select', proxies: ['one'] }], ['DOMAIN,one.invalid,GLOBAL', 'MATCH,GLOBAL']),
+      profile('two', [{ name: 'GLOBAL', type: 'select', proxies: ['two'] }], ['DOMAIN,two.invalid,GLOBAL', 'MATCH,GLOBAL']),
+    ]);
+    expect(result.conflicts).toEqual([]);
+    expect(parseYaml(result.content!)).toMatchObject({
+      'proxy-groups': [{ name: 'GLOBAL', type: 'select', proxies: ['one', 'two'] }],
+      rules: ['DOMAIN,one.invalid,GLOBAL', 'DOMAIN,two.invalid,GLOBAL', 'MATCH,GLOBAL'],
+    });
+  });
+
+  it('stops when group settings differ or a final route disagrees', () => {
+    const one = profile('one', [{ name: 'choice', type: 'select', proxies: ['one'] }], ['MATCH,choice']);
+    const result = mergeSelectedYaml([
+      one,
+      profile('two', [{ name: 'choice', type: 'fallback', proxies: ['two'] }], ['MATCH,choice']),
+    ]);
+    expect(result.content).toBeUndefined();
+    expect(result.conflicts[0].field).toBe('["proxy-groups"][name="choice"]');
+    const differentRoute = mergeSelectedYaml([
+      one,
+      profile('two', [{ name: 'choice', type: 'select', proxies: ['two'] }], ['MATCH,DIRECT']),
+    ]);
+    expect(differentRoute.content).toBeUndefined();
+    expect(differentRoute.conflicts[0].field).toBe('rules.MATCH');
+  });
+
+  it('rejects a name shared by a proxy and a group across files', () => {
+    const result = mergeSelectedYaml([
+      profile('one', [{ name: 'choice', type: 'select', proxies: ['one'] }], ['MATCH,DIRECT']),
+      profile('two', [{ name: 'one', type: 'select', proxies: ['two'] }], ['MATCH,DIRECT']),
+    ]);
+    expect(result.content).toBeUndefined();
+    expect(result.conflicts[0].problem).toMatch(/duplicate or reserved proxy name one/);
+  });
+
+  it('rejects missing names and dependency loops introduced by group member union', () => {
+    const missing = mergeSelectedYaml([
+      profile('one', [{ name: 'choice', type: 'select', proxies: ['missing'] }], ['MATCH,choice']),
+      profile('two', [{ name: 'choice', type: 'select', proxies: ['two'] }], ['MATCH,choice']),
+    ]);
+    expect(missing.content).toBeUndefined();
+    expect(missing.conflicts[0].problem).toMatch(/references missing name missing/);
+    const cycle = mergeSelectedYaml([
+      profile('one', [{ name: 'a', type: 'select', proxies: ['b'] }, { name: 'b', type: 'select', proxies: ['one'] }], ['MATCH,a']),
+      profile('two', [{ name: 'a', type: 'select', proxies: ['two'] }, { name: 'b', type: 'select', proxies: ['a'] }], ['MATCH,a']),
+    ]);
+    expect(cycle.content).toBeUndefined();
+    expect(cycle.conflicts[0].problem).toMatch(/Proxy group loop/);
+  });
+});

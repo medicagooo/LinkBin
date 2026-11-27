@@ -16,7 +16,10 @@
   "status": "active",
   "integration": "unmerged",
   "evidence": [
-    "Mihomo v1.19.34 rejected a baseline cross-kind name collision; targeted eight-source baseline returned three conflicts"
+    "Mihomo v1.19.34 rejected a baseline cross-kind name collision; targeted eight-source baseline returned three conflicts",
+    "771 Worker tests across 48 suites",
+    "28 UI tests, two guards and offline Wrangler dry-run passed",
+    "Eight source files produced 40 proxies, 3 groups, 4 rules. Mihomo v1.19.34 -t exited zero. Verified copy in local Downloads."
   ],
-  "next": "Create the declared worktree"
+  "next": "Local implementation and configuration delivered. Remote publication requires a separate user request."
 }

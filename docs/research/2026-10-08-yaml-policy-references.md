@@ -31,3 +31,9 @@ structurally removed duplicates. `linkbin-derived-v2` invalidates pre-repair out
 unchanged source bytes still rebuild on the next successful collection/manual run.
 
 The custom 27-group template and execution of user-submitted TS/Python remain outside this repair.
+
+## Selected Mihomo profiles
+
+Retrieved 2026-11-27 (America/Halifax). [Mihomo source v1.19.34](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/config/config.go) shares the name space for proxies and proxy groups, validates group loops, and allows a custom GLOBAL group. [Proxy groups](https://wiki.metacubex.one/en/config/proxy-groups/) describes explicit members. [Routing rules](https://wiki.metacubex.one/en/config/rules/) describes first-match priority and unconditional MATCH. The [official Windows release](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.34) implements [configuration test mode](https://github.com/MetaCubeX/mihomo/blob/v1.19.34/main.go).
+
+The eight clmi.yaml samples originally stopped at three groups whose options matched and whose members differed. A separate baseline output passed YAML parsing but Mihomo rejected a name shared by a proxy and a group. The repaired selected-merge path produced 40 proxies, three groups and four rules from the eight files. That local output passed Mihomo v1.19.34 configuration testing. These checks cover configuration loading. They do not measure connectivity or client-specific profile wrapping.

@@ -2206,7 +2206,7 @@ if (path === '/api/status' && method === 'GET') {
 						return json({ ok: false, error: 'Resolve the YAML conflicts before merging', conflicts: merged.conflicts }, 409);
 					}
 					if (preview) return json({ ok: true, sources, replacement: replacement ?? null, bytes: new TextEncoder().encode(merged.content).byteLength });
-					const signature = await sha256Hex(new TextEncoder().encode(JSON.stringify(['selected-yaml-v1', outputName,
+					const signature = await sha256Hex(new TextEncoder().encode(JSON.stringify(['selected-yaml-v2', outputName,
 						objects.map(source => [source.hostId, source.path, source.contentHash])])));
 					return json({ ok: true, ...await storeDerivedObject(env, outputName, {
 						content: merged.content, signature, notes: [],

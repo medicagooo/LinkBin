@@ -16,13 +16,14 @@
     "For a same-name YAML output, replace the existing @uploads file after a successful preview; retain links to latest and other source identities",
     "Review, repair, validate offline and non-force push to GitHub main"
   ],
-  "status": "active",
-  "integration": "unmerged",
+  "status": "complete",
+  "integration": "verified",
   "evidence": [
     "767 Worker tests across 48 suites",
     "28 UI tests passed; UI and migration guards and Wrangler dry-run passed",
     "Standards and Spec re-review passed for 28fde8d",
-    "Browser checked column alignment and matching controls at 1310, 800 and 390 pixels"
+    "Browser checked column alignment and matching controls at 1310, 800 and 390 pixels",
+    "GitHub main verified at 04cbb0a12d82ff3261bb8f9a93902bfbcc6d77e0; Workers Builds completed successfully and the live page served the Files changes."
   ],
-  "next": "Confirm GitHub main is still the recorded base, push the declaration commit to refs/heads/main, verify the remote SHA and check the live page."
+  "next": "None for this release."
 }
