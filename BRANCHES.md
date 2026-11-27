@@ -102,7 +102,8 @@
     "1008-ui-layout-repair-e005: integrate reviewed UI into main preserving original ledger delta (predeclared)",
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
-    "1010-webdav-smb-e008: push main non-force (predeclared)"
+    "1010-webdav-smb-e008: push main non-force (predeclared)",
+    "1127-files-yaml-e003"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",
@@ -390,6 +391,25 @@
         "test/schema-upgrade.test.ts",
         ".branch-records/1010-webdav-smb/state.json",
         "48 Workers test files / 756 tests; UI 23 tests; template/migration guards and Wrangler dry-run passed; strengthened 9-case regression suite passed; Standards and Spec reviews found no blocking defects"
+      ]
+    },
+    {
+      "id": "C-015",
+      "domain": "collection / file management / YAML merging",
+      "request": "1127-files-yaml-e001",
+      "requirement_date": "2026-11-28",
+      "implementation_date": "2026-11-28",
+      "deployment_date": null,
+      "before": "Collection showed all recent runs and a single freshness alert. Host and rule panels shared a row. File actions included path copy and marking importance, and merge setup used stored rules and glob patterns.",
+      "after": "Collection shows the most recent result and an overdue warning per host. Host cards sit above rules. Files support single-file actions and multi-file ZIP downloads organized by host. Merge YAML previews exact selected file versions and publishes a result with provenance only after a conflict-free merge.",
+      "rules": "The eight current clmi.yaml files share three group names with differing members. The template reports the conflicting sources and generates no file. Existing importance flags, receipts, merge rules and APIs are retained.",
+      "status": "implemented and verified offline; main publication predeclared",
+      "evidence": [
+        ".scratch/1127-files-yaml/spec.md",
+        "docs/ui-workflows.md",
+        "eea3878",
+        "b47e875",
+        "1127-files-yaml-e003"
       ]
     }
   ],

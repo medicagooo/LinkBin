@@ -20,7 +20,12 @@
   "status": "active",
   "integration": "unmerged",
   "evidence": [
-    "Eight current live object downloads match the object index SHA-256 values"
+    "Eight current live object downloads match the object index SHA-256 values",
+    "48 Worker suites, 763 tests; 25 UI tests passed",
+    "760 passed in the parallel run; the three existing timeouts passed in a serial rerun of the same commit",
+    "Both code review axes completed and re-reviewed b47e875",
+    "UI and migration guards, offline Wrangler build, three browser widths and independent ZIP extraction passed",
+    "Eight signed-in source downloads reproduced three YAML conflicts with all eight sources listed"
   ],
-  "next": "Create the predeclared worktree and implement the confirmed scope"
+  "next": "Verify origin/main still points to the recorded base, push the declaration commit with git push origin HEAD:refs/heads/main, and compare the remote ref with local HEAD."
 }
