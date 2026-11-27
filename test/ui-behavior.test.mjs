@@ -363,3 +363,30 @@ test('YAML overwrite shows the target and sends the exact previewed version', as
   assert.match(p.get('mergePreview').textContent, /Replaced @uploads:\/merged.yaml/);
   assert.match(p.get('fileSelectedCount').textContent, /^1 selected/);
 });
+
+test('batch deletion can retry a current row after its bytes have already disappeared', async () => {
+  let missing = false;
+  let deleted = false;
+  const p = await page({
+    '/api/objects': () => ({ objects: deleted ? [] : [{ ...file, bytesPresent: !missing }], total: deleted ? 0 : 1 }),
+    '/api/files/delete-plan': { ids: [1] },
+    '/api/files/delete': () => {
+      if (missing) { deleted = true; return { ok: true, deleted: 1 }; }
+      missing = true;
+      return { status: 500, body: { error: 'metadata update interrupted' } };
+    },
+  });
+  const checkbox = p.get('objectlist').querySelector('.file-check');
+  checkbox.checked = true;
+  await checkbox.dispatch('change');
+  await p.click('deleteSelected');
+  const retry = p.get('objectlist').querySelector('.file-check');
+  assert.equal(retry.checked, true);
+  assert.equal(retry.disabled, false);
+  assert.equal(p.get('downloadSelected').getAttribute('href'), null);
+  assert.equal(p.get('mergeSelected').disabled, true);
+  assert.equal(p.get('deleteSelected').disabled, false);
+  await p.click('deleteSelected');
+  assert.match(p.get('deleteSelectedResult').textContent, /Deleted 1.*Failed 0/);
+  assert.match(p.get('fileSelectedCount').textContent, /^0 selected/);
+});

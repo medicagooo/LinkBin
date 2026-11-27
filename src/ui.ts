@@ -1014,8 +1014,9 @@ export function renderIndexPage(locale: Locale = 'en'): string {
     objects.forEach(function (o) {
       var li = node('li', 'rule file-row');
       var available = o.live && o.bytesPresent !== false;
-      if (!available) fileSelection.delete(o.id);
-      li.appendChild(selectionCheckbox(o, fileSelection, !available, updateFileSelection));
+      if (!o.live) fileSelection.delete(o.id);
+      else if (fileSelection.has(o.id)) fileSelection.set(o.id, o);
+      li.appendChild(selectionCheckbox(o, fileSelection, !o.live, updateFileSelection));
 
       var target = node('div', 'share-target file-target');
       target.appendChild(node('code', 'pattern', o.path));
@@ -1104,6 +1105,8 @@ export function renderIndexPage(locale: Locale = 'en'): string {
           });
           tail.appendChild(direct);
         }
+      }
+      if (o.live) {
         var remove = node('button', 'ghost small', t('files.delete'));
         remove.type = 'button';
         remove.addEventListener('click', function () {
@@ -1117,6 +1120,8 @@ export function renderIndexPage(locale: Locale = 'en'): string {
           });
         });
         tail.appendChild(remove);
+      }
+      if (available) {
         var share = node('button', 'ghost small', t('browse.share'));
         share.type = 'button';
         share.addEventListener('click', function () {
@@ -1125,8 +1130,6 @@ export function renderIndexPage(locale: Locale = 'en'): string {
           loadShareFiles(o).then(function () { $('s-password').focus(); });
         });
         tail.appendChild(share);
-
-
       }
 
       li.appendChild(tail);

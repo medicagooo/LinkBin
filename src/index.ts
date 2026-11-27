@@ -2194,20 +2194,8 @@ if (path === '/api/status' && method === 'GET') {
 						}
 						const rule = await env.DB.prepare('SELECT id FROM derived_rules WHERE output_name = ?').bind(outputName).first();
 						if (rule) throw new HttpError(409, 'This name belongs to an existing merge rule. Choose another filename.');
-					} else if (replacement) {
-						const otherIds = ids.filter(id => id !== replacement.id);
-						const cycle = await env.DB.prepare(
-							'WITH RECURSIVE descendants(host_id, path) AS (VALUES (?, ?) UNION ' +
-							'SELECT output.host_id, output.path FROM descendants d ' +
-							'JOIN objects input ON input.host_id = d.host_id AND input.path = d.path ' +
-							'JOIN object_sources provenance ON provenance.source_object_id = input.id ' +
-							'JOIN objects output ON output.id = provenance.object_id ' +
-							'WHERE output.deleted_at IS NULL AND output.superseded_by IS NULL) ' +
-							'SELECT 1 FROM descendants d JOIN objects o ON o.host_id = d.host_id AND o.path = d.path ' +
-							'WHERE o.id IN (SELECT value FROM json_each(?)) LIMIT 1',
-						).bind(target, path, JSON.stringify(otherIds)).first();
-						if (cycle) throw new HttpError(409, 'A selected file depends on this upload. Choose a different output filename.');
 					}
+					if (replacement) await assertNoMergeDependencyLoop(env.DB, target, path, ids.filter(id => id !== replacement.id));
 					const read = await readMergeContents(env, objects);
 					if (read.problem) throw new HttpError(409, read.problem);
 					const sources = objects.map(object => object.hostId + ':' + object.path);
@@ -2258,6 +2246,7 @@ if (path === '/api/status' && method === 'GET') {
 
                 const execute = async () => {
                     const selection = await loadMergeSelection(env, definition);
+                    await assertNoMergeDependencyLoop(env.DB, derivedHostId(), '/' + definition.outputName, selection.objects.map(source => source.id));
                     const read = await readMergeContents(env, selection.objects);
                     if (read.problem) return json({ ok: false, error: read.problem, notes: [], outputName: definition.outputName }, 409);
                     if (path === '/api/derived/preview') return json({ ok: true, preview: previewDerived(definition, selection.objects, read.contents) });
@@ -2376,6 +2365,22 @@ async function loadMergeSelection(
 
 	const selfIds = new Set(stored.filter(object => object.hostId === derivedHostId() && object.path === `/${definition.outputName}`).map(object => object.id));
     return { objects: planMergeSources(definition, stored, selfIds), derivedIds };
+}
+
+/** Protect current paths when a merge source refers to a historical version of an output. */
+async function assertNoMergeDependencyLoop(db: D1Database, hostId: string, path: string, sourceIds: number[]): Promise<void> {
+	if (!sourceIds.length) return;
+	const cycle = await db.prepare(
+		'WITH RECURSIVE descendants(host_id, path) AS (VALUES (?, ?) UNION ' +
+		'SELECT output.host_id, output.path FROM descendants d ' +
+		'JOIN objects input ON input.host_id = d.host_id AND input.path = d.path ' +
+		'JOIN object_sources provenance ON provenance.source_object_id = input.id ' +
+		'JOIN objects output ON output.id = provenance.object_id ' +
+		'WHERE output.deleted_at IS NULL AND output.superseded_by IS NULL) ' +
+		'SELECT 1 FROM descendants d JOIN objects o ON o.host_id = d.host_id AND o.path = d.path ' +
+		'WHERE o.id IN (SELECT value FROM json_each(?)) LIMIT 1',
+	).bind(hostId, path, JSON.stringify(sourceIds)).first();
+	if (cycle) throw new HttpError(409, 'A selected file depends on the output file. Choose a different output filename.');
 }
 
 /**

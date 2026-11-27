@@ -328,6 +328,31 @@ describe('Files maintenance', () => {
       ids: [objectId, other], outputName: 'source.yaml', overwriteUploads: true, preview: true,
     });
     expect(preview.status).toBe(409);
-    expect((await preview.json() as any).error).toMatch(/depends on this upload/);
+    expect((await preview.json() as any).error).toMatch(/depends on the output file/);
   });
+  it('also rejects a combined-file replacement that closes a loop through an overwritten upload', async () => {
+    const first = await uploaded('a.yaml', 'values: [one]\n');
+    const other = await uploaded('other.yaml', 'values: [two]\n');
+    const third = await uploaded('third.yaml', 'values: [three]\n');
+    const made = await post('/api/derived/yaml', { ids: [other, third], outputName: 'b.yaml', preview: false });
+    expect(made.status).toBe(200);
+    const combined = (await made.json() as any).objectId;
+    const overwritten = await post('/api/derived/yaml', {
+      ids: [combined, other], outputName: 'a.yaml', overwriteUploads: true, replaceId: first, preview: false,
+    });
+    expect(overwritten.status, await overwritten.clone().text()).toBe(200);
+    const source = (await overwritten.json() as any).objectId;
+    const preview = await post('/api/derived/yaml', {
+      ids: [source, other], outputName: 'b.yaml', overwriteUploads: true, preview: true,
+    });
+    expect(preview.status).toBe(409);
+    expect((await preview.json() as any).error).toMatch(/depends on the output file/);
+    const legacy = await post('/api/derived/run', {
+      outputName: 'b.yaml', combination: 'yaml-list-union',
+      sources: [{ hostId: '@uploads', pattern: '/a.yaml' }, { hostId: '@uploads', pattern: '/other.yaml' }],
+    });
+    expect(legacy.status).toBe(409);
+    expect((await legacy.json() as any).error).toMatch(/depends on the output file/);
+  });
+
 });

@@ -234,13 +234,15 @@ export const WORKFLOW_SCRIPT = `
     var count = fileSelection.size;
     var link = $('downloadSelected');
     var disabled = !count || fileDeleteBusy;
-    link.setAttribute('aria-disabled', String(disabled));
-    if (!disabled) link.setAttribute('href', '/api/files/download-zip?ids=' + Array.from(fileSelection.keys()).join(','));
+    var files = Array.from(fileSelection.values());
+    var downloadable = !disabled && files.every(function (file) { return file.bytesPresent !== false; });
+    link.setAttribute('aria-disabled', String(!downloadable));
+    if (downloadable) link.setAttribute('href', '/api/files/download-zip?ids=' + Array.from(fileSelection.keys()).join(','));
     else link.removeAttribute('href');
     $('fileSelectedCount').textContent = t('files.selectedCount', { n: count });
     $('deleteSelected').disabled = disabled;
     $('clearSelected').disabled = disabled;
-    $('mergeSelected').disabled = fileDeleteBusy || count < 2 || !Array.from(fileSelection.values()).every(isYaml);
+    $('mergeSelected').disabled = !downloadable || count < 2 || !files.every(isYaml);
     $('objectlist').querySelectorAll('.file-check').forEach(function (input) {
       input.disabled = fileDeleteBusy || input.getAttribute('data-unavailable') === 'true';
       input.checked = fileSelection.has(Number(input.getAttribute('data-file-id')));
@@ -436,7 +438,7 @@ export const WORKFLOW_SCRIPT = `
     updateFileSelection();
   });
   $('mergeSelected').addEventListener('click', function () {
-    if (fileDeleteBusy || mergeGenerating || yamlTemplateBusy) return;
+    if ($('mergeSelected').disabled || mergeGenerating || yamlTemplateBusy) return;
     yamlSelection = new Map(fileSelection);
     $('yamlSearch').value = '';
     resetMergePreview();

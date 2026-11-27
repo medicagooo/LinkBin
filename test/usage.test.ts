@@ -244,8 +244,8 @@ describe('the two times on a stored file', () => {
 		const html = await page();
 		expect(html, 'a missing value returns null').toMatch(/if \(!iso\) return null;/);
 		expect(html, 'and an unusable number does too').toMatch(/!isFinite\(seconds\)\) return null;/);
-		expect(html, 'and each chip is only added when there is something to say').toMatch(/if \(stored\) li\.appendChild/);
-		expect(html).toMatch(/if \(seen\) li\.appendChild/);
+		expect(html, 'and each chip is only added when there is something to say').toMatch(/if \(stored\) metadata\.appendChild/);
+		expect(html).toMatch(/if \(seen\) metadata\.appendChild/);
 	});
 });
 
