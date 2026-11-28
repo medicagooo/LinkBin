@@ -3,7 +3,8 @@
   "requirements": [
     "Verify the current selected merge with the eight downloaded clmi.yaml inputs and an actual Mihomo parser",
     "If import fails, merge compatible group membership and refuse structural or reference conflicts",
-    "Validate the resulting configuration locally"
+    "Validate the resulting configuration locally",
+    "Publish the verified code to GitHub main and check the remote SHA and Cloudflare build"
   ],
   "constraints": [
     "Preserve generic YAML and legacy merge semantics; keep live data and credentials outside repository writes"
@@ -21,5 +22,5 @@
     "28 UI tests, two guards and offline Wrangler dry-run passed",
     "Eight source files produced 40 proxies, 3 groups, 4 rules. Mihomo v1.19.34 -t exited zero. Verified copy in local Downloads."
   ],
-  "next": "Local implementation and configuration delivered. Remote publication requires a separate user request."
+  "next": "Run the declared fast-forward push, verify the remote SHA, and check the linked Cloudflare build."
 }

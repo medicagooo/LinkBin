@@ -120,7 +120,8 @@
     "1008-ui-layout-repair-e005: integrate reviewed UI into main preserving original ledger delta (predeclared)",
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
-    "1010-webdav-smb-e008: push main non-force (predeclared)"
+    "1010-webdav-smb-e008: push main non-force (predeclared)",
+    "1127-mihomo-merge-e004"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",
@@ -460,11 +461,13 @@
       "before": "Selected YAML stopped on the eight Mihomo samples because their three same-name groups had different member lists. It could also emit a configuration that Mihomo rejected for a shared proxy and group name.",
       "after": "For recognized profiles, selected merges combine explicit members of groups with matching options. They reject naming, fallback and static reference conflicts, and put the single fallback after specific rules. A real eight-file output passed the Mihomo parser.",
       "rules": "Ordinary YAML still uses strict named-entry comparison. Source credentials remain in local samples and the verified local YAML. The code is verified locally.",
-      "status": "implemented and verified locally",
+      "status": "implemented and verified locally; main push predeclared",
       "evidence": [
         "src/selected-yaml.ts",
         "test/merge-structured.test.ts",
-        "docs/research/2026-10-08-yaml-policy-references.md"
+        "docs/research/2026-10-08-yaml-policy-references.md",
+        "674cf3ebb1563ef402a7f97377277058e0c5122e",
+        "1127-mihomo-merge-e004"
       ]
     }
   ],
