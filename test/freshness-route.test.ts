@@ -127,6 +127,16 @@ describe('how fresh the store is', () => {
 		expect(host.secondsSinceSuccess).toBeLessThan(65);
 	});
 
+	it('does not advance the last successful collection time for a finished run with failures', async () => {
+		await addHost('failed');
+		const at = new Date(Date.now() - 60_000).toISOString();
+		await addRun('failed', 'finished', at, at, { stored: 0, skipped: 0, failed: 1 });
+		const report = await freshnessOf();
+		expect(report.machines[0]).toMatchObject({
+			never: true, secondsSinceSuccess: null, lastOutcome: { state: 'finished', failed: 1 },
+		});
+	});
+
 	it('reports the WORST staleness across machines, not an average', async () => {
 		// An average hides the machine that is never collected, and that is the one worth knowing about.
 		await addHost('quick');

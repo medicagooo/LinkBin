@@ -137,6 +137,10 @@ const DEFAULT_RUN_BUDGET_MS = 5 * 60 * 1000;
  */
 const FRESHNESS_TARGET_MS = 25 * 60 * 1000;
 
+// The host summary and freshness API both use this subquery with the outer host aliased as h.
+const LAST_SUCCESSFUL_COLLECTION = `(SELECT MAX(s.finished_at) FROM collection_runs s
+    WHERE s.host_id = h.id AND s.state = 'finished' AND s.failed_count = 0)`;
+
 class HttpError extends Error {
 	constructor(
 		readonly status: number,
@@ -1697,8 +1701,7 @@ if (path === '/api/status' && method === 'GET') {
 				const latestOnly = new URL(request.url).searchParams.get('latest') === '1';
 				const hosts = latestOnly ? await env.DB.prepare(
 					`SELECT h.id AS host_id, h.label, h.enabled,
-					        (SELECT MAX(s.finished_at) FROM collection_runs s
-					          WHERE s.host_id = h.id AND s.state = 'finished' AND s.failed_count = 0) AS last_success,
+					        ${LAST_SUCCESSFUL_COLLECTION} AS last_success,
 					        (SELECT r.id FROM collection_runs r WHERE r.host_id = h.id
 					          ORDER BY r.started_at DESC, r.id DESC LIMIT 1) AS run_id
 					 FROM hosts h
@@ -1871,8 +1874,7 @@ if (path === '/api/status' && method === 'GET') {
 				// completion time separately and use the same latest-attempt tie break as /api/runs.
 				const { results } = await env.DB.prepare(
 					`SELECT h.id AS id,
-					        (SELECT MAX(s.finished_at) FROM collection_runs s
-					         WHERE s.host_id = h.id AND s.state = 'finished') AS last_succeeded_at,
+					        ${LAST_SUCCESSFUL_COLLECTION} AS last_succeeded_at,
 					        r.state, r.stored_count, r.skipped_count, r.failed_count
 					 FROM hosts h
 					 LEFT JOIN collection_runs r ON r.id = (
