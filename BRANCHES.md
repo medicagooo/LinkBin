@@ -131,7 +131,8 @@
     "1008-ui-layout-repair-e006: push reviewed main to GitHub (predeclared)",
     "1010-webdav-smb-e007: integrate automatic schema upgrade repair into main (predeclared)",
     "1010-webdav-smb-e008: push main non-force (predeclared)",
-    "1127-mihomo-merge-e004"
+    "1127-mihomo-merge-e004",
+    "1204-d1-usage-repair-e002"
   ],
   "remote": {
     "origin": "git@github.com:medicagooo/LinkBin.git",
@@ -479,6 +480,19 @@
         "674cf3ebb1563ef402a7f97377277058e0c5122e",
         "1127-mihomo-merge-e004"
       ]
+    },
+    {
+      "id": "C-018",
+      "domain": "collection scheduling / storage usage",
+      "request": "1204-d1-usage-repair-e001",
+      "requirement_date": "2026-12-04",
+      "implementation_date": "2026-12-04",
+      "deployment_date": null,
+      "before": "The collection scheduler aggregated all run history on every trigger, and storage accounting searched object versions once per row. Failed collections could advance the freshness timestamp.",
+      "after": "Rotation reads the latest attempt per enabled host through existing indexes. Inventory reads each metadata page once and counts retained and orphaned bytes. The run summary and freshness endpoint use the same successful-completion rule.",
+      "rules": "Preserve rotation, resume cursors, budget enforcement and legacy keys. Uses the existing Cloudflare bindings and schema.",
+      "status": "implemented and verified locally; main push predeclared",
+      "evidence": ["346c5ec", "ca8ac37", ".scratch/1204-d1-usage-repair/STATE.md", "1204-d1-usage-repair-e002"]
     }
   ],
   "notes": "C-001/C-002 describe historical deployment and security cleanup before authentication and probe removal; their before/after statements are not current architecture. C-003 records the host form change. Collection, downloads and derived routes now exist; C-004/C-005/C-006 record the 2026-10-08 full-code repairs with offline verification, separately from unverified live deployment. See the latest checkpoint in .scratch/vps-file-hub/STATE.md. C-011 records UI layout/workflow repair; C-012 records the explicit merge generation and file-action disclosure change; latest checkpoint is .branch-records/1010-file-actions-scripts/state.json."

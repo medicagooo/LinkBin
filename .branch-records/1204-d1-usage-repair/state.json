@@ -15,7 +15,10 @@
   "status": "active",
   "integration": "unmerged",
   "evidence": [
-    "Production Query Insights measured 4,799,723 reads in the scheduler host selection query over a 24-hour window."
+    "Production Query Insights measured 4,799,723 reads in the scheduler host selection query over a 24-hour window.",
+    "Offline Workers suite: 775 tests across 48 suites. UI behaviors: 28. Guards and Wrangler dry-run passed.",
+    "Two-axis review identified and verified the repair for failed collections appearing fresh.",
+    "See .scratch/1204-d1-usage-repair/STATE.md for the production D1 baseline and local benchmarks."
   ],
-  "next": "Reproduce scheduler row reads in Workers D1 and optimize baseline queries."
+  "next": "Push the publication declaration to refs/heads/main and verify remote SHA, Workers Builds and post-deployment D1 readings."
 }
