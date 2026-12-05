@@ -112,6 +112,21 @@ describe('how fresh the store is', () => {
 		expect(body.machines[0].lastOutcome?.state, 'but the attempt is visible').toBe('running');
 	});
 
+	it('reports the latest completion separately from the latest attempt with a tied start', async () => {
+		await addHost('h1');
+		const now = Date.now();
+		const started = new Date(now - 180_000).toISOString();
+		const tied = new Date(now - 120_000).toISOString();
+		await addRun('h1', 'finished', started, new Date(now - 60_000).toISOString());
+		await addRun('h1', 'finished', tied, new Date(now - 90_000).toISOString());
+		await addRun('h1', 'stopped', tied, null);
+
+		const [host] = (await freshnessOf()).machines;
+		expect(host.lastOutcome?.state).toBe('stopped');
+		expect(host.secondsSinceSuccess).toBeGreaterThanOrEqual(60);
+		expect(host.secondsSinceSuccess).toBeLessThan(65);
+	});
+
 	it('reports the WORST staleness across machines, not an average', async () => {
 		// An average hides the machine that is never collected, and that is the one worth knowing about.
 		await addHost('quick');

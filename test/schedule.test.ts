@@ -45,8 +45,10 @@ const machine = (over: Partial<MachineState> = {}): MachineState => ({
 });
 
 /** A machine that was both attempted and collected, at the same moment. */
+const completed = { state: 'finished', stored: 1, skipped: 0, failed: 0 };
+const failed = { state: 'finished', stored: 0, skipped: 0, failed: 1 };
 const collected = (id: string, at: string, over: Partial<MachineState> = {}): MachineState =>
-	machine({ id, lastStartedAt: at, lastSucceededAt: at, lastOutcome: 'succeeded', ...over });
+	machine({ id, lastStartedAt: at, lastSucceededAt: at, lastOutcome: completed, ...over });
 
 const plan = (over: Partial<RunPlanInput> = {}): RunPlanInput => ({
 	machines: [],
@@ -75,14 +77,14 @@ describe('choosing which machine runs next', () => {
 		// The property the whole rotation exists for. h1 was attempted most recently and failed, so it must
 		// NOT be chosen again just because it has never succeeded — otherwise the machines that work never run.
 		const chosen = nextMachine([
-			machine({ id: 'h1', lastStartedAt: '2026-06-01T11:59:00.000Z', lastOutcome: 'failed' }),
+			machine({ id: 'h1', lastStartedAt: '2026-06-01T11:59:00.000Z', lastOutcome: failed }),
 			machine({ id: 'h2', lastStartedAt: '2026-06-01T10:00:00.000Z', lastSucceededAt: '2026-06-01T10:00:00.000Z' }),
 		]);
 		expect(chosen!.id).toBe('h2');
 	});
 
 	it('still retries a failing machine when it is the only one, so a transient fault recovers', () => {
-		const chosen = nextMachine([machine({ id: 'h1', lastStartedAt: '2026-06-01T11:59:00.000Z', lastOutcome: 'failed' })]);
+		const chosen = nextMachine([machine({ id: 'h1', lastStartedAt: '2026-06-01T11:59:00.000Z', lastOutcome: failed })]);
 		expect(chosen!.id).toBe('h1');
 	});
 

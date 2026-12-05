@@ -100,6 +100,15 @@
       "status": "active",
       "integration": "unmerged",
       "branch": "1127-mihomo-merge"
+    },
+    {
+      "task": "1204-d1-usage-repair",
+      "state": ".branch-records/1204-d1-usage-repair/state.json",
+      "events": ".branch-records/1204-d1-usage-repair/events.jsonl",
+      "purpose": "Reduce Cloudflare D1 reads from LinkBin collection and storage accounting",
+      "status": "active",
+      "integration": "unmerged",
+      "branch": "main"
     }
   ],
   "active": [
@@ -109,7 +118,8 @@
     "1008-ui-layout-repair",
     "1010-file-actions-scripts",
     "1010-webdav-smb",
-    "1127-mihomo-merge"
+    "1127-mihomo-merge",
+    "1204-d1-usage-repair"
   ],
   "pending": [
     "vps-file-hub-e038: push main to origin to deploy the UI authentication fix (predeclared; awaiting execution)",

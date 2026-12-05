@@ -28,7 +28,12 @@
  * to reach.
  */
 
-export type RunOutcome = 'succeeded' | 'failed' | 'unfinished';
+interface RunOutcome {
+	state: string;
+	stored: number;
+	skipped: number;
+	failed: number;
+}
 
 export interface MachineState {
 	id: string;
@@ -39,6 +44,8 @@ export interface MachineState {
 	lastOutcome: RunOutcome | null;
 }
 
+type RotationHost = Pick<MachineState, 'id' | 'enabled' | 'lastStartedAt'>;
+
 export interface RunCursor {
 	hostId: string;
 	/** Opaque position within one machine's scan. Never interpreted here, only carried. */
@@ -47,7 +54,7 @@ export interface RunCursor {
 }
 
 export interface RunPlanInput {
-	machines: MachineState[];
+	machines: RotationHost[];
 	/** The cursor a previous run left, if any. */
 	cursor?: RunCursor | null;
 	now: number;
@@ -75,7 +82,7 @@ const MINIMUM_USEFUL_MS = 30_000;
  * Ordered by attempt rather than by success — see the note above about a failing machine starving the rest.
  * Ties break on id so two invocations cannot disagree and pick different machines.
  */
-export function nextMachine(machines: MachineState[]): MachineState | null {
+export function nextMachine(machines: RotationHost[]): RotationHost | null {
 	const candidates = machines.filter((m) => m.enabled);
 	if (candidates.length === 0) return null;
 
@@ -189,7 +196,7 @@ export interface FreshnessReport extends Array<FreshnessEntry> {
  * that is the one worth knowing about. A machine that has never succeeded reports `null` rather than zero:
  * zero would read as "just now", which is the opposite of the truth.
  */
-export function freshness(machines: MachineState[], now: number): FreshnessReport {
+export function freshness(machines: Pick<MachineState, 'id' | 'lastSucceededAt' | 'lastOutcome'>[], now: number): FreshnessReport {
 	const entries: FreshnessEntry[] = machines.map((machine) => {
 		if (!machine.lastSucceededAt) {
 			return { id: machine.id, secondsSinceSuccess: null, never: true, lastOutcome: machine.lastOutcome };

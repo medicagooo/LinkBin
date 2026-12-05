@@ -1,0 +1,21 @@
+{
+  "purpose": "Reduce D1 reads from LinkBin collection and review related behavior",
+  "requirements": [
+    "Reduce Cloudflare D1 usage and review LinkBin for performance, edge cases and logic defects while preserving existing features. Measure the requested half-size and 100x performance goals.",
+    "Repair confirmed bugs, review the changes, and push the verified result to GitHub main."
+  ],
+  "constraints": [
+    "Preserve existing functionality and stored data.",
+    "Remote Git push is authorized. Direct Cloudflare administration and production migrations require separate confirmation."
+  ],
+  "acceptance": [
+    "Identify expensive queries from Cloudflare analytics and compare before and after on an equivalent local fixture.",
+    "Verify preserved behavior with the offline suite and verify the exact origin/main commit after a fast-forward push."
+  ],
+  "status": "active",
+  "integration": "unmerged",
+  "evidence": [
+    "Production Query Insights measured 4,799,723 reads in the scheduler host selection query over a 24-hour window."
+  ],
+  "next": "Reproduce scheduler row reads in Workers D1 and optimize baseline queries."
+}

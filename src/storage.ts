@@ -31,25 +31,20 @@ export interface StorageUsage {
 	importantBytes: number;
 }
 
-/**
- * Every object the bucket holds, in any state, with its protection flag.
- *
- * Superseded and soft-deleted objects are included because they still occupy storage and are still
- * charged — a figure counting only live objects could pass the ceiling while the real total was over it.
- * `object_flags` is joined rather than a column on `objects`, because adding a column is the one migration
- * change that cannot be applied twice (see migration 0003).
- *
- * Metadata is read in 500-row keyset pages, preserving the total beyond 5,000 historical rows.
- * When a bucket is supplied, every inventory page is checked for bytes with no metadata owner.
- */
 interface StorageObject extends BudgetObject { orphanKey?: string }
+
+/**
+ * Usage and eviction share an inventory of retained bytes. Read metadata in ID order so the newest
+ * row wins for a legacy shared key. The same map identifies R2 objects left by interrupted writes.
+ */
 export async function storageObjects(db: D1Database, bucket?: R2Bucket): Promise<StorageObject[]> {
-    const results: { id: number; size: number; important: number; superseded: number; deleted: number; reclaimed: number; created_at: string }[] = [];
-    let afterId = 0;
-    for (;;) {
-    const page = await db
+	const byKey = new Map<string, StorageObject>();
+	let afterId = 0;
+	for (;;) {
+		const { results } = await db
 		.prepare(
 			`SELECT o.id                AS id,
+			        o.object_key        AS object_key,
 			        o.size_bytes        AS size,
 			        CASE WHEN o.deleted_at IS NOT NULL AND EXISTS (
                     SELECT 1 FROM multipart_sessions pending WHERE pending.state = 'publishing' AND pending.object_key = o.object_key
@@ -66,41 +61,33 @@ export async function storageObjects(db: D1Database, bucket?: R2Bucket): Promise
 			 FROM objects o
 			 LEFT JOIN object_flags f ON f.object_id = o.id
 			 LEFT JOIN object_reclaims r ON r.object_id = o.id
-			 WHERE o.id > ? AND o.id = (SELECT MAX(version.id) FROM objects version WHERE version.object_key = o.object_key)
-             ORDER BY o.id LIMIT 500`,
+			 WHERE o.id > ?
+			 ORDER BY o.id LIMIT 500`,
 		)
 		.bind(afterId)
-		.all<{ id: number; size: number; important: number; superseded: number; deleted: number; reclaimed: number; created_at: string }>();
-    const rows = page.results ?? [];
-    results.push(...rows);
-    if (rows.length < 500) break;
-    afterId = Number(rows[rows.length - 1].id);
-    }
+		.all<{ id: number; object_key: string; size: number; important: number; superseded: number; deleted: number; reclaimed: number; created_at: string }>();
+		for (const row of results) {
+			byKey.set(row.object_key, {
+				id: row.id, size: row.size, important: row.important === 1, superseded: row.superseded === 1,
+				deleted: row.deleted === 1, reclaimed: row.reclaimed === 1, createdAt: row.created_at,
+			});
+		}
+		if (results.length < 500) break;
+		afterId = results[results.length - 1].id;
+	}
 
-	const objects: StorageObject[] = (results ?? []).map((row) => ({
-		id: Number(row.id),
-		size: Number(row.size ?? 0),
-		important: Number(row.important) === 1,
-		superseded: Number(row.superseded) === 1,
-		deleted: Number(row.deleted) === 1,
-		reclaimed: Number(row.reclaimed) === 1,
-		createdAt: String(row.created_at),
-	}));
-    if (bucket) {
-        // Inventory catches a terminated invocation between durable bytes and their D1 record.
-        // Read every page; metadata-only fixtures still exercise the conservative database accounting.
-        const keys = new Set((await db.prepare('SELECT object_key FROM objects').all<{object_key: string}>()).results?.map(row => row.object_key));
-        let cursor: string | undefined;
-        let orphanId = -1;
-        do {
-            const page = await bucket.list({ cursor, limit: 500 });
-            for (const object of page.objects) if (!keys.has(object.key)) objects.push({
-                id: orphanId--, size: object.size, important: false, superseded: false, deleted: true,
-                reclaimed: false, createdAt: object.uploaded.toISOString(), orphanKey: object.key,
-            });
-            cursor = page.truncated ? page.cursor : undefined;
-        } while (cursor);
-    }
+	const objects = [...byKey.values()];
+	if (!bucket) return objects;
+	let cursor: string | undefined;
+	let orphanId = -1;
+	do {
+		const page = await bucket.list({ cursor, limit: 500 });
+		for (const object of page.objects) if (!byKey.has(object.key)) objects.push({
+			id: orphanId--, size: object.size, important: false, superseded: false, deleted: true,
+			reclaimed: false, createdAt: object.uploaded.toISOString(), orphanKey: object.key,
+		});
+		cursor = page.truncated ? page.cursor : undefined;
+	} while (cursor);
     return objects;
 }
 
@@ -114,7 +101,8 @@ export async function storageObjects(db: D1Database, bucket?: R2Bucket): Promise
  */
 export async function measureStorage(db: D1Database, bucket?: R2Bucket): Promise<StorageUsage> {
 	const objects = await storageObjects(db, bucket);
-	const plan = planAdmission({ ceilingBytes: STORAGE_BUDGET_BYTES, newSize: 0, objects });
+	// Ask whether one more byte would fit to report saturation even when no upload is in progress.
+	const plan = planAdmission({ ceilingBytes: STORAGE_BUDGET_BYTES, newSize: 1, objects });
 
 	// Reclaimed rows are excluded from every total, and not only from `plan.heldBytes`. A row whose bytes were
 	// removed is not occupying anything, so counting it here would have `liveBytes` plus `retainedBytes` disagree
@@ -136,9 +124,7 @@ export async function measureStorage(db: D1Database, bucket?: R2Bucket): Promise
 		budgetBytes: STORAGE_BUDGET_BYTES,
 		remainingBytes: Math.max(0, STORAGE_BUDGET_BYTES - plan.heldBytes),
 		usedFraction: plan.usedFraction,
-		// Saturation is a property of what is held, not of a particular incoming file, so it is asked as
-		// "would the smallest possible file fit, and if not, is it because everything left is protected".
-		saturatedByImportant: planAdmission({ ceilingBytes: STORAGE_BUDGET_BYTES, newSize: 1, objects }).saturatedByImportant,
+		saturatedByImportant: plan.saturatedByImportant,
 		importantBytes,
 	};
 }

@@ -5,7 +5,7 @@ import { collectionPorts, cursorFor, openRun } from '../src/collect-store';
 import { collectFrom, MAX_FILES_PER_RUN } from '../src/collect';
 import { TEST_BASE_URL, TEST_MASTER_KEY } from './fixtures';
 import type { RemoteHost } from '../src/remote';
-import { withStorageWriter } from '../src/storage';
+import { measureStorage, withStorageWriter } from '../src/storage';
 import { storeStream } from '../src/store';
 
 const GB = 1024 ** 3;
@@ -80,6 +80,33 @@ describe('review regressions through real storage and HTTP', () => {
         const usage = await (await call('/api/usage', { headers: { cookie } })).json() as any;
         expect(usage.usage.totalBytes).toBe(5005);
     });
+	it('counts legacy keys and orphan bytes without a nested scan of object history', async () => {
+		await env.DB.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
+			INSERT INTO objects (host_id, path, object_key, size_bytes, content_hash, created_at)
+			SELECT 'h1', '/page/' || i, 'page/' || i, 1, 'x', '2020-01-01' FROM n`).run();
+		await env.DB.prepare(`INSERT INTO objects (host_id, path, object_key, size_bytes, content_hash, created_at, deleted_at)
+			VALUES ('h1', '/legacy', 'page/1', 2, 'x', '2020-01-02', '2020-01-03')`).run();
+		await env.BUCKET.put('page/1', 'ab');
+		await env.BUCKET.put('orphan', 'abc');
+
+		let reads = 0;
+		const db = {
+			prepare(sql: string) {
+				const statement = env.DB.prepare(sql);
+				const all = async (bound = statement) => {
+					const result = await bound.all();
+					reads += result.meta.rows_read;
+					return result;
+				};
+				return { all: () => all(), bind: (...args: unknown[]) => ({ all: () => all(statement.bind(...args)) }) };
+			},
+		} as D1Database;
+
+		expect(await measureStorage(db, env.BUCKET)).toMatchObject({
+			objectCount: 601, totalBytes: 604, liveBytes: 599, retainedBytes: 5,
+		});
+		expect(reads, 'D1 rows read when measuring the inventory').toBeLessThan(3_700);
+	});
 	it('serializes competing writers without stealing an active lease', async () => {
         let release!: () => void;
         let entered!: () => void;

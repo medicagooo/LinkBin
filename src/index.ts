@@ -1417,36 +1417,24 @@ export default {
 					throw new HttpError(401, 'this endpoint takes the scheduler credential or a signed-in operator');
 				}
 
-				// The decision layer decides which machine runs and from where. What it cannot yet do is the
-				// collection itself, which needs a machine; saying so is better than reporting a run that never
-				// happened.
-				// `last_completed_at`, not `last_succeeded_at`, and the distinction is not pedantic. A run that
-				// finishes with files it could not handle HAS completed: the machine was reached and scanned.
-				// Counting only runs with zero failures would report a machine whose runs each had one
-				// problematic file as "never collected" — false, and it would send someone to investigate a
-				// connection that is working. Failures are reported through the run's own counts, which is where
-				// a reader looks for them.
+				// Rotation uses the latest attempt, including failures. idx_runs_host_started lets D1
+				// find it with one lookup per enabled host regardless of the length of its history.
 				const machines = await env.DB.prepare(
-					`SELECT h.id AS id,
-					        h.enabled AS enabled,
-					        MAX(r.started_at) AS last_started_at,
-					        MAX(CASE WHEN r.state = 'finished' THEN r.finished_at END) AS last_completed_at
+					`SELECT h.id,
+					        (SELECT r.started_at FROM collection_runs r WHERE r.host_id = h.id
+					         ORDER BY r.started_at DESC LIMIT 1) AS last_started_at
 					 FROM hosts h
-					 LEFT JOIN collection_runs r ON r.host_id = h.id
-					 GROUP BY h.id`,
-				).all<{ id: string; enabled: number; last_started_at: string | null; last_completed_at: string | null }>();
+					 WHERE h.enabled = 1`,
+				).all<{ id: string; last_started_at: string | null }>();
 
 				const now = Date.now();
 				const startedAt = now;
-				let plan = planRun({
+				const plan = planRun({
 					machines: (machines.results ?? []).map((m) => ({
 						id: m.id,
-						enabled: Number(m.enabled) === 1,
+						enabled: true,
 						lastStartedAt: m.last_started_at,
-						lastSucceededAt: m.last_completed_at,
-						lastOutcome: null,
 					})),
-					cursor: null,
 					now,
 					startedAt,
 					// The wall-clock budget. The platform ceiling is far above this; the figure itself is a
@@ -1878,56 +1866,35 @@ if (path === '/api/status' && method === 'GET') {
 				return json({ ok: true, usage: { ...(await measureStorage(env.DB, env.BUCKET)), maxFileBytes: MAX_FILE_BYTES } });
 			}
 
-			// How stale each machine is, and the worst case across all of them.
-			//
-			// `freshness` was written early, tested with four cases, and had no caller — the same shape as the gates
-			// found in the last two rounds, and the fifth instance of it in this project. What it answers are the two
-			// things an operator cannot otherwise know: WHEN each machine was last collected successfully, and
-			// whether the schedule is achieving the freshness it is supposed to. The second is the one worth having,
-			// because a target of "a few tens of minutes" is an assumption until something measures it.
-			//
-			// The worst case is reported rather than an average, and a machine that has never succeeded reports
-			// `null` rather than zero. `freshness` makes both choices and documents why; this route supplies inputs.
 			if (path === '/api/freshness' && method === 'GET') {
+				// Completion time can differ from attempt order when runs overlap. Find the maximum
+				// completion time separately and use the same latest-attempt tie break as /api/runs.
 				const { results } = await env.DB.prepare(
 					`SELECT h.id AS id,
-					        MAX(CASE WHEN r.state = 'finished' THEN r.finished_at END) AS last_succeeded_at
+					        (SELECT MAX(s.finished_at) FROM collection_runs s
+					         WHERE s.host_id = h.id AND s.state = 'finished') AS last_succeeded_at,
+					        r.state, r.stored_count, r.skipped_count, r.failed_count
 					 FROM hosts h
-					 LEFT JOIN collection_runs r ON r.host_id = h.id
+					 LEFT JOIN collection_runs r ON r.id = (
+					     SELECT recent.id FROM collection_runs recent WHERE recent.host_id = h.id
+					     ORDER BY recent.started_at DESC, recent.id DESC LIMIT 1
+					 )
 					 WHERE h.id NOT IN ('@derived', '@uploads')
-					 GROUP BY h.id
 					 ORDER BY h.id`,
-				).all<{ id: string; last_succeeded_at: string | null }>();
+				).all<{ id: string; last_succeeded_at: string | null; state: string | null; stored_count: number | null;
+					skipped_count: number | null; failed_count: number | null }>();
 
-				// The most recent run per machine, for the outcome. Read separately and joined in memory rather than
-				// as a correlated subquery per machine: D1 allows 1000 queries per invocation, and this spends one
-				// for a number a single read provides — the same reasoning as the issue counts on `/api/runs`.
-				const { results: latest } = await env.DB.prepare(
-					`SELECT r.host_id AS host_id, r.state, r.stored_count, r.skipped_count, r.failed_count, r.started_at
-					 FROM collection_runs r
-					 WHERE r.started_at = (SELECT MAX(started_at) FROM collection_runs WHERE host_id = r.host_id)
-					 ORDER BY r.host_id`,
-				).all<{ host_id: string; state: string; stored_count: number; skipped_count: number; failed_count: number; started_at: string }>();
-
-				const latestByHost = new Map((latest ?? []).map((row) => [row.host_id, row]));
 				const report = freshness(
-					(results ?? []).map((row) => {
-						const run = latestByHost.get(row.id);
-						return {
-							id: row.id,
-							enabled: true,
-							lastStartedAt: run?.started_at ?? null,
-							lastSucceededAt: row.last_succeeded_at,
-							lastOutcome: run
-								? {
-										state: run.state,
-										stored: Number(run.stored_count),
-										skipped: Number(run.skipped_count),
-										failed: Number(run.failed_count),
-									}
-								: null,
-						};
-					}),
+					results.map((row) => ({
+						id: row.id,
+						lastSucceededAt: row.last_succeeded_at,
+						lastOutcome: row.state === null ? null : {
+							state: row.state,
+							stored: Number(row.stored_count),
+							skipped: Number(row.skipped_count),
+							failed: Number(row.failed_count),
+						},
+					})),
 					Date.now(),
 				);
 

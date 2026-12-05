@@ -22,7 +22,7 @@ function call(path: string, init?: RequestInit): Promise<Response> {
 }
 
 /** Runs the scheduled handler and returns what it logged, so the log can be asserted rather than ignored. */
-async function runScheduled(cron = '*/5 * * * *'): Promise<{ status: number; logged: string[] }> {
+async function runScheduled(cron = '*/5 * * * *', db = env.DB): Promise<{ status: number; logged: string[] }> {
 	const logged: string[] = [];
 	const original = console.log;
 	console.log = (...args: unknown[]) => {
@@ -31,7 +31,7 @@ async function runScheduled(cron = '*/5 * * * *'): Promise<{ status: number; log
 	try {
 		await (worker as unknown as { scheduled: (c: unknown, e: unknown) => Promise<void> }).scheduled(
 			{ cron, scheduledTime: Date.now(), type: 'scheduled' },
-			{ ...(env as object), SSH_MASTER_KEY: TEST_MASTER_KEY },
+			{ ...(env as object), DB: db, SSH_MASTER_KEY: TEST_MASTER_KEY },
 		);
 	} finally {
 		console.log = original;
@@ -103,6 +103,35 @@ describe('a scheduled invocation', () => {
 		expect(status).toBe(200);
 		const runs = await env.DB.prepare('SELECT COUNT(*) AS n FROM collection_runs').first<{ n: number }>();
 		expect(Number(runs!.n), 'no run was opened for a disabled machine').toBe(0);
+	});
+
+	it('picks the least recently attempted host without scanning the collection history', async () => {
+		await addHost('recent');
+		await addHost('older');
+		await addHost('disabled', false);
+		const runs = 16_400;
+		await env.DB.prepare(`WITH RECURSIVE n(i) AS (
+			SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?
+		)
+		INSERT INTO collection_runs (host_id, started_at, state)
+		SELECT 'recent', '2026-06-02T00:00:00.000Z', 'finished' FROM n
+		UNION ALL SELECT 'older', '2026-06-01T00:00:00.000Z', 'stopped'`).bind(runs).run();
+
+		let reads: number | undefined;
+		const db = { prepare(sql: string) {
+			const statement = env.DB.prepare(sql);
+			if (!sql.includes('FROM hosts h') || !sql.includes('last_started_at')) return statement;
+			return { async all() {
+				const result = await statement.all();
+				reads = result.meta.rows_read;
+				return result;
+			} };
+		} } as D1Database;
+
+		expect((await runScheduled(undefined, db)).status).toBe(200);
+		const latest = await env.DB.prepare('SELECT host_id FROM collection_runs ORDER BY id DESC LIMIT 1').first('host_id');
+		expect(latest).toBe('older');
+		expect(reads, 'D1 rows read when selecting the host').toBeLessThan(20);
 	});
 
 	it('logs rather than throws when the deployment has no master key', async () => {
